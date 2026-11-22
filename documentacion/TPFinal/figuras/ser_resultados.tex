@@ -1,0 +1,49 @@
+% Generado a partir de figuras/ser.json (32 000 simbolos por punto)
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figuras/ser_snr.pdf}
+\caption{SER frente a SNR para los canales C1--C3, sin ecualizar y con el NLMS
+entrenado con el preámbulo; en gris, el canal plano como referencia. Cada punto
+promedia \num{32000} símbolos (1000 tramas de 32 símbolos); la línea punteada
+marca el límite estadístico de la simulación ($1/\num{32000}$). Se omiten los
+puntos sin errores.}
+\label{fig:ser}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\caption{SER simulada a \qty{-7}{\decibel} y \qty{-6}{\decibel} de SNR.}
+\label{tab:ser}
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{SNR $=\qty{-7}{\decibel}$}} & \multicolumn{2}{c}{\textbf{SNR $=\qty{-6}{\decibel}$}}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Canal} & \textbf{Sin ecualizar} & \textbf{NLMS} & \textbf{Sin ecualizar} & \textbf{NLMS}\\
+\midrule
+AWGN (referencia) & \num{2.5e-4} & -- & \num{<3e-5} & --\\
+C1 & \num{1.9e-2} & \num{3.0e-3} & \num{7.9e-3} & \num{4.4e-4}\\
+C2 & \num{8.9e-2} & \num{1.8e-3} & \num{5.9e-2} & \num{1.9e-4}\\
+C3 & \num{2.2e-2} & \num{2.8e-3} & \num{9.4e-3} & \num{7.2e-4}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La Figura~\ref{fig:ser} y la Tabla~\ref{tab:ser} resumen el resultado
+principal de la simulación:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Sin ecualizar}, los tres canales presentan una caída de la SER
+        mucho más lenta que la del canal plano. En C2, cuyo nulo cae dentro de
+        la banda, la SER sigue por encima de $10^{-2}$ aun a
+        \qty{-4}{\decibel}.
+  \item \textbf{Con el NLMS}, a \qty{-6}{\decibel} la SER baja entre 13 y 300
+        veces según el canal, y las curvas quedan aproximadamente a
+        \qty{1}{\decibel} de la del canal plano. El mayor beneficio se da en C2,
+        justamente el canal más severo.
+  \item \textbf{A SNR muy baja} ($\le\qty{-11}{\decibel}$) el ecualizador no
+        aporta e incluso empeora levemente el resultado en C1 y C3: con tan
+        poca SNR el entrenamiento sobre 2048 muestras produce coeficientes
+        ruidosos. Esto motiva evaluar el FDE (que promedia la estimación sobre
+        todo el preámbulo), la inicialización con la estimación por
+        \emph{dechirp} y un criterio para desactivar el ecualizador por debajo
+        de cierta SNR estimada.
+\end{itemize}

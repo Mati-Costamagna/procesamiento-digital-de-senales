@@ -1,0 +1,1339 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Anteproyecto - Procesamiento Digital de Senales (FCEFyN - UNC)
+%  Ecualizador de canal adaptativo para un transceptor LoRa (FSCM)
+%  implementado sobre dos placas NXP FRDM-MCXN947
+%
+%  Compilar con:  pdflatex anteproyecto.tex  (dos pasadas)
+%  Requiere: informe-fcefyn.sty y la carpeta figuras/
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\documentclass[11pt,a4paper]{article}
+\usepackage{informe-fcefyn}
+
+% ----------------------------------------------------------------------------
+% Datos de la caratula
+% ----------------------------------------------------------------------------
+\materia{Procesamiento Digital de Señales}
+\carrera{Ingeniería en Computación}
+\subtitulo{Anteproyecto}
+\tema{Ecualizador de canal para un transceptor LoRa}
+\plataforma{Dos placas NXP FRDM-MCXN947 \textperiodcentered{} MCUXpresso SDK
+            \textperiodcentered{} CMSIS-DSP \textperiodcentered{} PowerQuad}
+\docentes{Rossi, Roberto Raúl \quad\textperiodcentered\quad Parlanti, Gustavo Fernando \quad\textperiodcentered\quad Molina, Germán Alcides \quad\textperiodcentered\quad Ferreyra, Pablo Alejandro}
+\fechaentrega{Noviembre de 2026}
+\logoizquierdo{figuras/unc_logo.png}
+\logoderecho{figuras/fcefyn_logo.jpg}
+\autor{Costamagna, Matias Javier}{44.512.437}{matias.costamagna@mi.unc.edu.ar}
+\autor{Moreyra, Julián}{45.214.537}{julian.moreyra@mi.unc.edu.ar}
+\autor{Rivera, Mariano}{45.432.921}{luismarianorivera.25@mi.unc.edu.ar}
+\autor{Rojas, Facundo Nicolás}{44.629.222}{facundo.rojas.222@mi.unc.edu.ar}
+
+% ----------------------------------------------------------------------------
+% Macros propias del documento
+% ----------------------------------------------------------------------------
+\newcommand{\SF}{\mathrm{SF}}
+\newcommand{\BW}{\mathrm{BW}}
+\newcommand{\Tsym}{T_{\mathrm{sym}}}
+\newcommand{\fs}{f_s}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\nuevo}{\textbf{Nuevo}}
+\newcommand{\reuso}{Reutilizado}
+
+\begin{document}
+
+\caratula
+
+% ============================================================================
+\section*{Resumen}
+\addcontentsline{toc}{section}{Resumen}
+% ============================================================================
+Se propone diseñar, implementar y evaluar un transceptor LoRa simplificado
+---modulación \emph{Frequency Shift Chirp Modulation} (FSCM) según
+Vangelista~\cite{vangelista2017}--- distribuido entre dos placas
+FRDM-MCXN947: una funciona como transmisor y la otra como receptor. El aporte
+central es un \textbf{ecualizador de canal} en el receptor, que compensa la
+selectividad en frecuencia del canal en lugar de sólo tolerarla.
+
+El trabajo da continuidad al Proyecto Integrador de Comunicaciones Digitales
+(2025)~\cite{costamagna2025}, donde se desarrolló un simulador LoRa PHY en
+Python y se lo desplegó sobre dos SDR ADALM-PLUTO. De ese trabajo se reutilizan
+el codificador, el \emph{waveform former} con sobremuestreo por desplazamiento
+cíclico, la demodulación \emph{dechirp}\,+\,FFT y la sincronización basada en
+Xu~\emph{et~al.}~\cite{xu2022}. Lo nuevo es: (i) ecualizadores adaptativos en
+el dominio del tiempo (LMS/NLMS entrenados con el preámbulo); (ii) un
+ecualizador en el dominio de la frecuencia (FDE con FFT/IFFT); (iii) la
+cadena de conversión con DAC/ADC, conversión digital ascendente y descendente
+(DUC/DDC) y filtros FIR multitasa; (iv) el port a tiempo real en C sobre el
+Cortex-M33; y (v) el enlace físico entre las dos placas.
+
+Para el enlace se analizan cinco alternativas (digital, analógica cableada,
+acústica, módulos LoRa comerciales y RF con acceso a I/Q). Se recomienda un
+\textbf{enlace analógico cableado en frecuencia intermedia} (DAC14 $\rightarrow$
+filtro $\rightarrow$ ADC de \qty{16}{\bit}), con el multitrayecto emulado por un
+FIR y ruido calibrado, y un \textbf{enlace digital por SPI} como respaldo. Una
+simulación preliminar muestra que un NLMS de 16 coeficientes entrenado sólo
+con los 8 \emph{upchirps} del preámbulo reduce la tasa de error de símbolo
+entre 13 y 300 veces a \qty{-6}{\decibel} de SNR, según el canal, y deja el
+desempeño a aproximadamente \qty{1}{\decibel} del canal plano.
+
+\vspace{0.5em}
+\textbf{Palabras clave:} LoRa, FSCM, ecualización adaptativa, LMS, NLMS,
+FDE, FFT, filtros FIR multitasa, DUC/DDC, MCXN947, CMSIS-DSP.
+
+\clearpage
+\tableofcontents
+\clearpage
+
+% ============================================================================
+\section{Introducción y motivación}
+% ============================================================================
+
+\subsection{Antecedente: Proyecto Integrador de Comunicaciones Digitales}
+
+En la materia Comunicaciones Digitales (2025, docentes Graciela Corral Briones
+y J.~Martín Ayarde) se implementó un sistema LoRa completo siguiendo la
+estructura de Rimoldi~\cite{rimoldi2016}: \emph{encoder},
+\emph{waveform former}, \emph{n-tuple former} y \emph{decoder}~\cite{costamagna2025},
+con apoyo en la teoría de señales y sistemas de~\cite{oppenheim1997}.
+El trabajo tuvo tres partes:
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Simulación en canal AWGN y selectivo.} Generación de chirps con
+        soporte de sobremuestreo mediante la propiedad de desplazamiento
+        temporal (Ec.~2 de~\cite{vangelista2017}, implementada con
+        \texttt{np.roll}), lo que corrige la falla de la fórmula discreta directa
+        cuando $\fs>\BW$. Curvas de BER/SER para $\SF=7$ comparadas con las de
+        Vangelista, tanto en canal plano como en el canal selectivo de dos
+        trayectos $h(nT)=\sqrt{0{,}8}\,\delta(nT)+\sqrt{0{,}2}\,\delta(nT-T)$.
+  \item \textbf{Receptor completo según Xu~\emph{et~al.}~\cite{xu2022}.}
+        Tramas con 8 \emph{upchirps} de preámbulo y 2,25 \emph{downchirps}
+        de SFD, detección de preámbulo, \emph{peak merging} CPA, alineación de
+        ventana con el SFD, estimación de CFO y compensación de la deriva de
+        reloj (SFO).
+  \item \textbf{Despliegue sobre SDR.} Dos ADALM-PLUTO a \qty{926}{\mega\hertz},
+        \qty{1,2}{\mega\sps}, con pruebas de \emph{loopback} digital, por RF en el
+        mismo equipo y entre equipos, estimación de SNR y transmisión de
+        ``Hola Mundo''.
+\end{enumerate}
+
+Ese trabajo dejó una limitación explícita: frente al canal selectivo en
+frecuencia, las curvas de BER se degradan respecto del canal plano y
+\textbf{no se implementó ningún ecualizador}. La materia Procesamiento Digital
+de Señales aporta justamente las herramientas que faltaban: filtrado FIR,
+FFT/IFFT, sistemas adaptativos en configuración de \emph{modelado inverso} y
+aritmética de punto fijo en microcontroladores.
+
+\subsection{¿Por qué ecualizar una modulación robusta al multitrayecto?}
+
+Vangelista muestra que FSCM supera a FSK en canal selectivo en
+frecuencia~\cite{vangelista2017}. Sin embargo, robustez no es inmunidad.
+Demeslay, Rostaing y Gautier~\cite{demeslay2022teo} demuestran que, luego del
+\emph{dechirp}, cada eco con retardo de $k_i$ muestras genera un pico parásito
+en el bin $n=a-k_i$ de la DFT ($a$ es el símbolo transmitido). El detector por
+máximo de la DFT resulta así sensible a ecos significativos aun cuando la
+dispersión temporal es pequeña frente a la duración de símbolo. El efecto es
+más notorio con $\SF$ bajos ---como el $\SF=7$ usado en el trabajo previo--- y
+cuando el trayecto tardío es más fuerte que el directo, porque el receptor se
+sincroniza sobre el pico equivocado. Trabajos posteriores proponen estimar el
+canal a partir del preámbulo y ecualizar en frecuencia~\cite{savaux2021} o
+combinar los picos de cada trayecto~\cite{demeslay2022rx}, lo que confirma que
+hay margen de mejora concreto para un ecualizador.
+
+\subsection{Qué se reutiliza y qué es nuevo}
+
+La Tabla~\ref{tab:reuso} separa lo que proviene del trabajo previo de lo que
+constituye el aporte de este proyecto.
+
+\begin{table}[H]
+\centering\small
+\caption{Componentes reutilizados del trabajo previo y componentes nuevos.}
+\label{tab:reuso}
+\begin{tabular}{@{}p{5.3cm} p{2.3cm} p{7.2cm}@{}}
+\toprule
+\textbf{Componente} & \textbf{Origen} & \textbf{Tratamiento en este proyecto}\\
+\midrule
+Codificador bits $\rightarrow$ símbolos & \reuso & Port a C sin cambios conceptuales.\\
+\emph{Waveform former}: chirp base + desplazamiento cíclico con sobremuestreo & \reuso & Se convierte en una \textbf{tabla (LUT)} con un \emph{upchirp} más un índice de rotación.\\
+\emph{Dechirp} + FFT + argmax, \emph{zero padding}, \emph{peak merging} CPA & \reuso~\cite{xu2022} & Port a C con \texttt{arm\_cfft\_f32} o PowerQuad.\\
+Detección de preámbulo, alineación de ventana, CFO/STO/SFO & \reuso~\cite{xu2022} & Port simplificado; en el enlace cableado el CFO es residual.\\
+Canal de 2 trayectos + AWGN & \reuso~\cite{vangelista2017} & Se amplía a canales de 3 a 5 trayectos y de fase no mínima, emulados en C en tiempo real.\\
+\midrule
+Ecualizador LMS/NLMS (entrenado + dirigido por decisión) & \nuevo & Prototipo en NumPy, luego en C.\\
+FDE (estimación LS, ecualización ZF/MMSE) con FFT/IFFT & \nuevo & Prototipo en NumPy, luego en C.\\
+DUC/DDC, interpolación/diezmado FIR, DAC/ADC, DMA y \emph{triggers} & \nuevo & C con MCUXpresso SDK.\\
+Enlace físico entre las dos placas & \nuevo & Ver Sección~\ref{sec:enlace}.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Objetivos y alcance}
+% ============================================================================
+
+\subsection{Objetivo general}
+Implementar en tiempo real, sobre dos placas FRDM-MCXN947, un enlace LoRa
+(FSCM) con un ecualizador de canal adaptativo, y cuantificar la mejora de
+desempeño respecto del receptor sin ecualizar en canales selectivos en
+frecuencia.
+
+\subsection{Objetivos específicos}
+\begin{enumerate}[label=\textbf{OE\arabic*.},leftmargin=*,itemsep=2pt]
+  \item Extender el simulador Python del trabajo previo con ecualizadores
+        LMS/NLMS y FDE, y validarlos sobre un conjunto de canales de prueba.
+  \item Portar a C la cadena de transmisión y recepción, verificándola con
+        vectores de prueba generados en Python.
+  \item Implementar la conversión DUC/DDC con filtros FIR multitasa y la
+        adquisición/generación con ADC y DAC por DMA.
+  \item Establecer el enlace entre placas, primero digital y luego analógico.
+  \item Comparar ecualizadores (sin ecualizar, LMS, NLMS, FDE-ZF, FDE-MMSE y
+        canal conocido) y formatos numéricos (\texttt{float32}, Q15/Q31 y
+        PowerQuad) en términos de SER/BER, convergencia y costo computacional.
+  \item \emph{(Opcional)} Ensayar un enlace acústico con multitrayecto físico
+        real.
+\end{enumerate}
+
+\subsection{Alcance}
+\textbf{Dentro del alcance:} capa física LoRa simplificada (sin
+\emph{header}, CRC, Hamming, \emph{whitening}, \emph{interleaving} ni código
+Gray, igual que en el trabajo previo), $\SF=7$ (y $\SF=8$ como variante), un
+único usuario, canal estático o de variación lenta.
+
+\textbf{Fuera del alcance:} LoRaWAN y capa MAC, etapa de RF propia,
+interoperabilidad con transceptores Semtech, canales con Doppler, múltiples
+usuarios y colisiones, y decodificación de canal.
+
+% ============================================================================
+\section{Marco teórico}
+% ============================================================================
+
+\subsection{Modulación FSCM}
+
+Con $M=2^{\SF}$ y muestreo a $\fs=\BW$ ($T=1/\BW$), el símbolo
+$s\in\{0,\dots,M-1\}$ se transmite como~\cite{vangelista2017}
+\begin{equation}
+  c_s[k] = \frac{1}{\sqrt{M}}\,
+  \exp\!\left\{ j2\pi\,\frac{\big[(s+k)\bmod M\big]\,k}{M} \right\},
+  \qquad k=0,\dots,M-1.
+  \label{eq:fscm}
+\end{equation}
+En forma equivalente ---que es la que usa el código del trabajo previo y la que
+admite sobremuestreo $\mathrm{OS}=\fs/\BW$--- cada símbolo es un desplazamiento
+cíclico del \emph{upchirp} base:
+\begin{equation}
+  c_s[n] = c_0\big[(n + s\cdot\mathrm{OS}) \bmod (M\cdot\mathrm{OS})\big],
+  \qquad
+  c_0[n] = \exp\!\left\{ j2\pi\left(\frac{(n/\mathrm{OS})^2}{2M}
+                                 - \frac{n/\mathrm{OS}}{2}\right)\right\}.
+  \label{eq:roll}
+\end{equation}
+La duración de símbolo es $\Tsym=M/\BW$ y la tasa de bits sin codificar es
+$R_b=\SF\cdot\BW/M$.
+
+\subsection{Demodulación: \emph{dechirp} + DFT}
+
+El receptor multiplica la ventana del símbolo por el \emph{downchirp}
+$c_0^{*}[k]$ y calcula la DFT:
+\begin{equation}
+  \tilde r[k] = r[k]\,c_0^{*}[k], \qquad
+  \tilde R[m] = \sum_{k=0}^{M-1}\tilde r[k]\,e^{-j2\pi mk/M}, \qquad
+  \hat a = \arg\max_m \big|\tilde R[m]\big|.
+  \label{eq:dechirp}
+\end{equation}
+Es el detector no coherente óptimo en AWGN. Xu~\emph{et~al.}~\cite{xu2022} lo
+completan con \emph{zero padding}, \emph{peak merging} CPA
+($|\mathrm{FFT}[{:}\,b]|+|\mathrm{FFT}[b\,{:}]|$) para recuperar la energía
+repartida por el sobremuestreo, alineación de ventana con el SFD y
+compensación de la deriva de reloj.
+
+\subsection{Canal selectivo en frecuencia e interferencia intersimbólica}
+
+El modelo discreto equivalente en banda base es
+\begin{equation}
+  y[n] = \sum_{k=0}^{K-1} h_k\, x[n-k] + w[n],
+  \qquad w[n]\sim\mathcal{CN}(0,\sigma_w^2).
+  \label{eq:canal}
+\end{equation}
+Si se desarrolla el \emph{dechirp} de la señal recibida cuando el símbolo
+anterior coincide con el actual ($a^{-}=a$), se obtiene~\cite{demeslay2022teo}
+\begin{equation}
+  \tilde R_a[n] = M\alpha_0\,\delta[n-a]
+     + M\sum_{i\ge1}\tilde\alpha_i(a)\,\delta[n-a+k_i] + \tilde W[n],
+  \qquad \tilde\alpha_i(a)=\alpha_i\,c_a[M-k_i].
+  \label{eq:picos}
+\end{equation}
+De aquí surgen dos consecuencias prácticas:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Preámbulo vs.\ \emph{payload}.} Los \emph{upchirps} del
+        preámbulo son todos iguales, así que para ellos el canal actúa como una
+        \textbf{convolución circular}: la DFT del \emph{dechirp} muestra
+        directamente los coeficientes del canal desplazados en bins. Es un
+        estimador de canal prácticamente gratuito. En el \emph{payload}
+        $a^{-}\ne a$ y aparece ISI en las primeras $k_{\max}$ muestras de cada
+        ventana.
+  \item \textbf{Escala temporal.} Mientras $k_{\max}\ll M$ la ISI sólo afecta
+        al símbolo siguiente; el problema dominante es la \textbf{ambigüedad
+        de picos} en la DFT, no una ISI de largo alcance.
+\end{itemize}
+
+\subsection{Ecualización adaptativa en el dominio del tiempo}
+
+Se usa la configuración de \textbf{modelado inverso} vista en la cátedra
+(Figura~\ref{fig:modinv}): el filtro adaptativo $W(z)$ se ubica después del
+canal y su señal deseada es la secuencia transmitida retrasada $\Delta$
+muestras, $d[n]=x[n-\Delta]$, con $\Delta\approx L/2$ para admitir soluciones
+no causales del inverso.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=1.0cm and 1.1cm]
+  \node[sw] (x) {Preámbulo\\conocido $x[n]$};
+  \node[externo, right=of x] (h) {Canal\\$H(z)$};
+  \node[circle,draw=azulunc,inner sep=1pt,right=0.8cm of h] (s1) {$+$};
+  \node[sw, right=0.8cm of s1] (w) {Ecualizador\\$W(z)$\\(NLMS)};
+  \node[circle,draw=azulunc,inner sep=1pt,right=1.0cm of w] (s2) {$\Sigma$};
+  \node[sw, below=0.9cm of h] (d) {Retardo\\$z^{-\Delta}$};
+  \node[etiqueta, above=0.5cm of s1] (n) {$w[n]$};
+  \draw[senal] (x) -- (h);
+  \draw[senal] (h) -- (s1);
+  \draw[flecha] (n) -- (s1);
+  \draw[senal] (s1) -- node[etiqueta,above]{$y[n]$} (w);
+  \draw[senal] (w) -- node[etiqueta,above]{$\hat x[n]$} node[etiqueta,below right=-1pt]{$-$} (s2);
+  \draw[flecha] (x.south) |- (d.west);
+  \draw[flecha] (d.east) -| node[etiqueta,pos=0.25,below]{$d[n]=x[n-\Delta]$} node[etiqueta,pos=0.9,right]{$+$} (s2.south);
+  \draw[control] (s2.north) |- ++(0,0.9) -| node[etiqueta,pos=0.25,above]{$e[n]$} (w.north);
+\end{tikzpicture}
+\caption{Ecualizador adaptativo en configuración de modelado inverso,
+entrenado con el preámbulo LoRa. Línea punteada: lazo de adaptación.}
+\label{fig:modinv}
+\end{figure}
+
+Las ecuaciones de referencia son:
+\begin{align}
+  \text{Wiener:}\quad & \vect w_o = \vect R^{-1}\vect p,\\
+  & \vect R = E\{\vect x[n]\vect x^{H}[n]\},\qquad \vect p = E\{\vect x[n]\,d^{*}[n]\},\notag\\
+  \text{LMS (real, cátedra):}\quad & \vect w_{k+1} = \vect w_k + 2\mu\, e_k\, \vect x_k,
+     \qquad e_k = d_k - \vect w_k^{T}\vect x_k,\\
+  \text{LMS complejo:}\quad & y[n] = \vect w^{H}[n]\vect x[n],\quad
+     e[n]=d[n]-y[n],\quad \vect w[n+1]=\vect w[n]+\mu\,\vect x[n]\,e^{*}[n],\\
+  \text{NLMS:}\quad & \vect w[n+1]=\vect w[n]+\frac{\tilde\mu}{\delta+\|\vect x[n]\|^2}\,\vect x[n]\,e^{*}[n],
+     \qquad 0<\tilde\mu<2.
+  \label{eq:nlms}
+\end{align}
+Para el LMS la condición de estabilidad práctica es
+$0<\mu<1/\operatorname{tr}(\vect R)$; el desajuste es aproximadamente
+$\mathcal M\approx\mu\operatorname{tr}(\vect R)$ y la constante de tiempo del
+MSE es $\tau_{\mathrm{mse}}\approx 1/(4\mu\lambda_{\min})$~\cite{widrow1985,haykin2014}.
+
+\textbf{El chirp como señal de entrenamiento.} Un \emph{upchirp} de envolvente
+constante recorre uniformemente toda la banda. Promediado sobre un símbolo
+completo su espectro es prácticamente plano en $\BW$, por lo que
+$\vect R\approx P\,\vect I$ y la dispersión de autovalores es cercana a uno,
+la situación ideal para el LMS. Con 8 \emph{upchirps} a $\mathrm{OS}=2$ y
+$\SF=7$ se dispone de 2048 muestras de entrenamiento. Hay que tener presente,
+sin embargo, que en una ventana corta el chirp es un tono de frecuencia
+variable: si la constante de tiempo del NLMS es menor que $\Tsym$, el filtro
+tiende a seguir la frecuencia instantánea en lugar de aprender el inverso de
+toda la banda (ver Sección~\ref{sec:prelim}).
+
+\textbf{Modo dirigido por decisión (DD).} Luego del preámbulo, cada símbolo
+detectado $\hat a$ se remodula con la misma LUT del transmisor y se usa como
+$d[n]$ para seguir adaptando. Como la decisión requiere el símbolo completo,
+la adaptación se hace en bloque con un símbolo de retardo, o se congelan los
+coeficientes durante el \emph{payload} si el canal es estático.
+
+\subsection{Ecualización en el dominio de la frecuencia (FDE)}
+
+Savaux y Savelli~\cite{savaux2021} aprovechan la propiedad cíclica del
+preámbulo: como los \emph{upchirps} son idénticos y consecutivos, cada uno
+actúa como prefijo cíclico del siguiente, de modo que en frecuencia se obtiene
+una versión libre de interferencia y se pueden aplicar los estimadores de OFDM~\cite{proakis2008}.
+Con $X_p[m]$ la DFT del \emph{upchirp} conocido e $Y_p[m]$ la del recibido,
+\begin{equation}
+  \hat H_{\mathrm{LS}}[m] = \frac{1}{P}\sum_{p=1}^{P}\frac{Y_p[m]}{X_p[m]},
+  \qquad
+  W_{\mathrm{ZF}}[m]=\frac{1}{\hat H[m]},
+  \qquad
+  W_{\mathrm{MMSE}}[m]=\frac{\hat H^{*}[m]}{|\hat H[m]|^2+\sigma_w^2/\sigma_x^2}.
+  \label{eq:fde}
+\end{equation}
+Para el \emph{payload}, que no tiene prefijo cíclico, se evaluarán dos
+variantes: (a) agregar un prefijo cíclico de $N_{cp}$ muestras a cada símbolo
+(no estándar, pero es la vía que proponen de Almeida~\emph{et~al.} en
+IQCSS~\cite{almeida2020}); (b) cancelar la cola de ISI del símbolo anterior por
+realimentación de decisiones y procesar con \emph{overlap-save}.
+
+\subsection{Estimación de canal a partir del \emph{dechirp}}
+\label{sec:estdechirp}
+
+En el preámbulo ($a^{-}=a=0$), la Ec.~\eqref{eq:picos} indica que la DFT del
+\emph{dechirp} vale $M\alpha_0$ en el bin $0$ y $M\tilde\alpha_i$ en los bins
+$-k_i \pmod M$. Por lo tanto
+\begin{equation}
+  \hat\alpha_i = \frac{\tilde R[-k_i]}{M\, c_0[M-k_i]}.
+\end{equation}
+Esta estimación permite: (i) inicializar los coeficientes del LMS con una
+aproximación del inverso en lugar de ceros, acortando la convergencia;
+(ii) contrastarla con $\hat H_{\mathrm{LS}}$; y (iii) verificar que
+$|H(e^{j\omega})\,W(e^{j\omega})|\approx 1$ en la banda útil.
+
+\subsection{Antecedentes}
+
+\begin{table}[H]
+\centering\small
+\caption{Trabajos de referencia y su aporte al proyecto.}
+\label{tab:antecedentes}
+\begin{tabular}{@{}p{4.6cm} p{10.2cm}@{}}
+\toprule
+\textbf{Trabajo} & \textbf{Aporte}\\
+\midrule
+Vangelista~\cite{vangelista2017} & Modelo FSCM, receptor por FFT, canal de 2 trayectos, comparación con FSK.\\
+Xu \emph{et~al.}~\cite{xu2022} & Receptor completo: \emph{dechirp}, \emph{peak merging}, alineación de ventana, recuperación de reloj.\\
+Savaux y Savelli~\cite{savaux2021} & Estimación LS/MMSE en frecuencia sobre el preámbulo; ecualización ZF y de fase.\\
+Demeslay \emph{et~al.}~\cite{demeslay2022teo,demeslay2022rx} & SER en multitrayecto; picos en $n=a-k_i$; receptor tipo RAKE sobre la salida de la DFT.\\
+de Almeida \emph{et~al.}~\cite{almeida2020,almeida2021} & Limitaciones de LoRa en canal selectivo; prefijo cíclico + FDE con estimación LS.\\
+Xhonneux \emph{et~al.}~\cite{xhonneux2021} & Receptor LoRa SDR en tiempo real sobre un Cortex-M4: factibilidad en microcontroladores.\\
+CSS acústico~\cite{lee2015,ucomms2022,uwlora2023} & Chirps en canales acústicos con multitrayecto severo (extensión opcional).\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Plataforma: FRDM-MCXN947}
+\label{sec:plataforma}
+% ============================================================================
+
+La Tabla~\ref{tab:mcxn} resume los recursos del MCXN947 relevantes para el
+proyecto, según la hoja de datos~\cite{nxp_ds}, el manual de
+referencia~\cite{nxp_rm} y el manual de la placa~\cite{nxp_um}.
+
+\begin{table}[H]
+\centering\small
+\caption{Recursos del MCXN947 relevantes para el proyecto.}
+\label{tab:mcxn}
+\begin{tabular}{@{}p{2.4cm} p{6.6cm} p{5.8cm}@{}}
+\toprule
+\textbf{Recurso} & \textbf{Dato} & \textbf{Implicancia}\\
+\midrule
+CPU & 2$\times$ Cortex-M33 a \qty{150}{\mega\hertz}; el núcleo primario
+      tiene FPU, extensiones DSP/SIMD, MPU y TrustZone
+    & \texttt{float32} por hardware: el prototipo se porta sin pasar
+      obligatoriamente a punto fijo.\\
+Acelerador & PowerQuad (coprocesador): FFT, FIR, matrices
+    & FFT por hardware en punto fijo, $N=16\ldots512$~\cite{an12383}.\\
+Memoria & Hasta \qty{512}{\kilo\byte} de SRAM, \qty{2}{\mega\byte} de
+          \emph{flash}
+    & Holgada para $\SF=7$--$8$ con $\mathrm{OS}=2$.\\
+ADC & 2 \periferico{LPADC} SAR de \qty{16}{\bit}; hasta \qty{2}{\mega\sps}
+      (16 bits) y $\approx$\qty{3,15}{\mega\sps} (12 bits); entradas simples o
+      diferenciales; ENOB típico \numrange{12,5}{13,5} bits
+    & Con ADC0 y ADC1 disparados juntos se capturan I y Q simultáneamente, o
+      una IF real en modo diferencial.\\
+DAC & 2 DAC de \qty{12}{\bit} ($\approx$\qty{1}{\mega\sps}); 1
+      \periferico{DAC14} de \qty{14}{\bit} (asentamiento
+      $\approx$\qty{0,3}{\micro\second})
+    & DAC14 ideal para generar una IF real.\\
+Analógicos & 3 OPAMP, 3 comparadores, VREF
+    & Filtros activos de reconstrucción y antialiasing.\\
+DMA / tiempo & 2 eDMA de 16 canales, 5 \periferico{CTIMER} de 32 bits con
+      pedidos de DMA, INPUTMUX
+    & Muestreo sincronizado por hardware sin intervención de la CPU.\\
+Conectividad & LP-Flexcomm (UART/SPI/I2C), CAN FD, Ethernet, USB HS, SAI,
+      FlexIO
+    & Varias opciones de enlace digital; VCOM por MCU-Link para telemetría.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{nota}[Datos a confirmar en la etapa 0]
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=1pt]
+  \item \textbf{Tasa del DAC14.} La hoja de datos indica \qty{5}{\mega\sps},
+        mientras que la página de producto menciona hasta
+        \qty{10}{\mega\sps}. El diseño usa \qty{400}{\kilo\sps}, así que la
+        discrepancia no lo afecta.
+  \item \textbf{Acceso físico a la salida de los DAC.} El manual de la placa
+        (UM12018 Rev.~2.0) lista entradas de ADC en los conectores
+        (p.~ej.\ \pin{ADC0\_A0} en J4-2 y \pin{ADC0\_B0} en J4-4, par
+        candidato para entrada diferencial), pero no la salida del DAC14/DAC12.
+        Hay que verificar en el esquemático qué \emph{pad} es accesible. Es el
+        primer riesgo de hardware a cerrar.
+  \item \textbf{Núcleo secundario.} Confirmar si dispone de FPU antes de
+        asignarle tareas de cálculo en punto flotante; en principio se lo
+        reserva para E/S y telemetría.
+  \item Las diapositivas de la cátedra refieren al Cortex-M4; el M33 implementa
+        las mismas extensiones DSP del perfil ARMv8-M \emph{Mainline}, por lo
+        que CMSIS-DSP se usa sin cambios.
+\end{itemize}
+\end{nota}
+
+% ============================================================================
+\section{Análisis de alternativas de enlace entre placas}
+\label{sec:enlace}
+% ============================================================================
+
+El enlace define qué parte del problema es real y qué parte es emulada. Se
+evaluaron cinco alternativas con cuatro criterios: si permite estudiar
+ecualización sobre muestras propias, qué conceptos de la cátedra ejercita, su
+complejidad y su costo adicional (Tabla~\ref{tab:enlaces}).
+
+\begin{table}[H]
+\centering\small
+\caption{Comparación de alternativas de enlace. Costos orientativos en dólares,
+a verificar con proveedores locales; se asume que las dos placas ya están
+disponibles.}
+\label{tab:enlaces}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{0.25cm} p{3.7cm} p{2.9cm} p{3.5cm} p{1.35cm} p{2.3cm}@{}}
+\toprule
+ & \textbf{Opción} & \textbf{¿Ecualización real?} & \textbf{Conceptos DSP} & \textbf{Costo} & \textbf{Veredicto}\\
+\midrule
+1 & Digital (SPI, UART, CAN o Ethernet) con muestras y canal emulado
+  & Sí, sobre canales sintéticos
+  & FIR de canal, AWGN, FFT, LMS, punto fijo
+  & 0--5 & \textbf{Respaldo} y etapa intermedia\\
+2 & Analógico cableado: (a) I/Q en banda base; (b) \textbf{IF real
+    DAC14 $\rightarrow$ filtro $\rightarrow$ ADC}
+  & Sí: canal emulado + efectos analógicos y relojes reales
+  & Muestreo, \emph{aliasing}, cuantificación, reconstrucción, DUC/DDC,
+    multitasa, FFT, LMS
+  & 5--15 & \textbf{Principal} (variante b)\\
+3 & Acústico (parlante $\rightarrow$ micrófono), chirps escalados a audio
+  & Sí, con multitrayecto físico de una sala
+  & Todo lo anterior + canal real con reverberación
+  & 10--25 & Extensión opcional\\
+4 & RF con módulos LoRa comerciales (SX1276/SX1262, RFM95, Wio-E5)
+  & \textbf{No}: la PHY está dentro del chip, sin acceso a I/Q
+  & Ninguno central (sólo RSSI/SNR)
+  & 5--20 c/u & Descartada para el ecualizador\\
+5 & RF con acceso a I/Q (Pluto como \emph{front-end}, AT86RF215, HackRF)
+  & Sí, con canal RF real
+  & Todo, más CFO de RF
+  & 0--300+ & Trabajo futuro\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Opción 1: enlace digital con canal emulado}
+
+Una señal compleja a \qty{50}{\kilo\sps} con muestras de \qty{16}{\bit} por
+componente requiere \qty{1,6}{\mega\bit\per\second} netos. Por UART implica
+$\approx$\qty{2}{Mbaud} con formato 8N1; por \periferico{LPSPI} se maneja
+con margen e incluso permite transportar la IF real a \qty{400}{\kilo\sps}
+(\qty{6,4}{\mega\bit\per\second}). CAN FD es poco práctico para un flujo
+continuo y Ethernet está sobredimensionado.
+
+\textbf{Ventaja:} depuración determinística y repetibilidad perfecta (misma
+semilla de ruido, mismo resultado), ideal para validar el port a C contra
+Python. \textbf{Limitación:} no ejercita muestreo, \emph{aliasing} ni
+conversión; el canal es tan real como el modelo que se programe.
+
+\subsection{Opción 2: enlace analógico cableado}
+
+\textbf{(a) Banda base I/Q:} dos DAC12 hacia dos ADC. Exige dos filtros de
+reconstrucción apareados; cualquier diferencia de ganancia o fase entre ramas
+produce desbalance I/Q (una imagen espejada del chirp). Es didáctico pero
+agrega un problema ajeno a la ecualización.
+
+\textbf{(b) IF real con DUC/DDC (recomendada):} el transmisor interpola la
+banda base y la traslada a $f_{IF}=\fs/4$. Con $\fs=\qty{400}{\kilo\sps}$
+resulta $f_{IF}=\qty{100}{\kilo\hertz}$ y el mezclador digital se reduce a
+las secuencias $\{1,0,-1,0\}$ y $\{0,1,0,-1\}$, sin multiplicaciones. La señal
+sale por el DAC14, pasa por un filtro de reconstrucción y el receptor la
+muestrea con el ADC de \qty{16}{\bit}, hace la DDC y obtiene la banda base a
+\qty{50}{\kilo\sps}. Reproduce el esquema DDC/DUC de las diapositivas de la
+cátedra con un solo DAC y un solo ADC.
+
+Otros aspectos de esta variante:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Relojes independientes.} Cada placa tiene su propio cristal,
+        por lo que aparecen STO y SFO físicos. El CFO, en cambio, es
+        despreciable: con $\pm\qty{50}{ppm}$ (supuesto de diseño) sobre
+        \qty{100}{\kilo\hertz} el corrimiento es de \qty{5}{\hertz}, unos
+        $0{,}03$ bins con $\BW=\qty{25}{\kilo\hertz}$ y $\SF=7$ (bin de
+        \qty{195}{\hertz}). En RF a \qty{926}{\mega\hertz} el mismo error
+        relativo son decenas de bins. Esto separa limpiamente el problema de
+        ecualización del de sincronización en frecuencia; el CFO puede
+        inyectarse digitalmente si se lo quiere estudiar.
+  \item \textbf{Canal.} Un filtro RC/RLC sólo produce una inclinación suave
+        de la respuesta, no los nulos típicos del multitrayecto. Por eso el
+        multitrayecto se emula con un FIR en el transmisor, antes del DAC; el
+        cable aporta los efectos analógicos reales (reconstrucción,
+        antialiasing, ruido y cuantificación).
+  \item \textbf{Ruido.} Con un SINAD del ADC de \qtyrange{70}{83}{\decibel},
+        el enlace cableado es ``demasiado bueno'': el umbral de demodulación
+        para $\SF=7$ es de \qty{-7,5}{\decibel} de SNR según la hoja de datos
+        del SX1276~\cite{sx1276}. Hace falta sumar AWGN digital calibrado en el
+        receptor, estimando la potencia de señal como en el trabajo previo.
+\end{itemize}
+
+\subsection{Opción 3: enlace acústico}
+
+Es el único canal \emph{físico} con multitrayecto rico y de bajo costo. Hay
+antecedentes de CSS acústico en aire~\cite{lee2015} y de LoRa adaptado a
+acústica subacuática, donde el multitrayecto es el problema
+central~\cite{ucomms2022,uwlora2023}. Por ejemplo, con
+$\BW=\qty{2}{\kilo\hertz}$, $f_{IF}\approx\qty{4}{\kilo\hertz}$,
+$\fs=\qty{16}{\kilo\sps}$ y $\SF=7$ resulta $\Tsym=\qty{64}{\milli\second}$ y
+$R_b\approx\qty{109}{\bit\per\second}$. Cada chip
+($\qty{0,5}{\milli\second}$) equivale a unos \qty{17}{\centi\meter} de
+diferencia de camino acústico, de modo que una sala genera ecos de decenas de
+chips y una cola de reverberación que puede superar la duración de símbolo.
+Es muy didáctico pero de resultado incierto; se propone como extensión, con
+distancias cortas y micrófono de ganancia fija (sin AGC).
+
+\subsection{Opción 4: módulos LoRa comerciales}
+
+El SX1276 y sus equivalentes realizan internamente la modulación y la
+demodulación; el microcontrolador sólo intercambia bytes por SPI y lee
+indicadores (RSSI, SNR)~\cite{sx1276}. Su único modo ``crudo'' es el modo
+continuo FSK/OOK, que entrega bits por un pin digital: no son chirps ni muestras
+I/Q. \textbf{No permite implementar un ecualizador propio}; a lo sumo sirve
+como canal auxiliar de control.
+
+\subsection{Opción 5: RF con acceso a I/Q}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{ADALM-PLUTO como etapa de RF.} Reutiliza todo lo hecho en
+        Comunicaciones Digitales, pero el MCXN947 no puede manejar el Pluto
+        directamente: requiere una PC intermedia, lo que diluye el carácter
+        embebido del trabajo.
+  \item \textbf{AT86RF215.} Entrega I/Q de \qty{13}{\bit}, pero por una
+        interfaz serie LVDS a \qty{64}{\mega\hertz}~\cite{at86rf215}, que el
+        MCXN947 no tiene; haría falta una FPGA intermedia.
+  \item \textbf{Regulación.} La banda de \qtyrange{915}{928}{\mega\hertz} es de
+        uso compartido sin autorización en Argentina (Res.~581/2018 y Res.
+        ENACOM 4653/2019), con equipos que deben cumplir la norma
+        ENACOM-Q2-60.14~\cite{enacom}. El uso de equipos no homologados debe
+        consultarse con la cátedra.
+\end{itemize}
+
+\subsection{Recomendación y progresión incremental}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Principal:} opción 2(b), IF real cableada con DUC/DDC, canal
+        FIR emulado en el transmisor y AWGN calibrado en el receptor.
+  \item \textbf{Respaldo:} opción 1 por SPI (mikroBUS J6 o Arduino J2), con el
+        mismo emulador de canal. Comparte todo el código del receptor salvo la
+        captura de muestras.
+\end{itemize}
+
+Al igual que en el trabajo previo, la integración se hace en etapas
+(Figura~\ref{fig:etapas}). Cada etapa agrega un único elemento nuevo, de modo
+que cualquier falla se localiza en él.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.35cm,
+  et/.style={bloque, minimum width=2.25cm, minimum height=1.35cm, font=\scriptsize}]
+  \node[sw] (e1) [et] {\textbf{E1}\\Simulación\\Python};
+  \node[sw, right=of e1] (e2) [et] {\textbf{E2}\\\emph{Loopback}\\digital\\(1 placa)};
+  \node[hw, right=of e2] (e3) [et] {\textbf{E3}\\Enlace\\digital SPI\\(2 placas)};
+  \node[hw, right=of e3] (e4) [et] {\textbf{E4}\\\emph{Loopback}\\DAC$\rightarrow$ADC\\(1 placa)};
+  \node[hw, right=of e4] (e5) [et] {\textbf{E5}\\Enlace\\analógico IF\\(2 placas)};
+  \node[externo, right=of e5] (e6) [et] {\textbf{E6}\\Enlace\\acústico\\(opcional)};
+  \foreach \a/\b in {e1/e2,e2/e3,e3/e4,e4/e5,e5/e6} \draw[flecha] (\a) -- (\b);
+  \node[etiqueta, below=0.15cm of e3] {Hito 1};
+  \node[etiqueta, below=0.15cm of e5] {Hito 2};
+\end{tikzpicture}
+\caption{Progresión incremental de la integración.}
+\label{fig:etapas}
+\end{figure}
+
+% ============================================================================
+\section{Arquitectura propuesta}
+\label{sec:arquitectura}
+% ============================================================================
+
+\subsection{Parámetros de diseño}
+
+\begin{table}[H]
+\centering\small
+\caption{Parámetros de diseño propuestos.}
+\label{tab:parametros}
+\begin{tabular}{@{}p{3.6cm} p{4.6cm} p{6.6cm}@{}}
+\toprule
+\textbf{Parámetro} & \textbf{Valor} & \textbf{Justificación}\\
+\midrule
+$\SF$ & 7 ($M=128$); 8 como variante & Continuidad con el trabajo previo; un $\SF$ bajo es más sensible al multitrayecto.\\
+$\BW$ (escalado) & \qty{25}{\kilo\hertz} & Relación $\BW/\fs$ cómoda para ADC y DAC, con margen de cómputo.\\
+$\Tsym$ / $R_b$ & \qty{5,12}{\milli\second} / $\approx$\qty{1367}{\bit\per\second} & $\Tsym=2^7/\BW$; $R_b=7\cdot\BW/128$.\\
+$\fs$ de conversión & \qty{400}{\kilo\sps} (DAC14 y ADC, disparados por \periferico{CTIMER}) & \qty{2,5}{\micro\second} por muestra, compatible con el asentamiento de los DAC.\\
+$f_{IF}$ & \qty{100}{\kilo\hertz} $=\fs/4$ & Mezclador trivial; imagen del DAC en \qty{300}{\kilo\hertz}.\\
+$\fs$ en banda base & \qty{50}{\kilo\sps} ($\mathrm{OS}=2$) & Ecualizador fraccionalmente espaciado ($T/2$); 256 muestras por símbolo.\\
+Interpolación / diezmado & $L=M_d=8$, FIR polifásico de \numrange{48}{64} coeficientes & Banda de paso \qty{12,5}{\kilo\hertz}; banda de rechazo desde \qty{37,5}{\kilo\hertz}.\\
+Trama & 8 \emph{upchirps} + 2,25 \emph{downchirps} + 16 a 32 símbolos & Igual que el trabajo previo.\\
+Ecualizador NLMS & Complejo, $L=8$--$16$ coef.\ a $T/2$, $\Delta=L/2$, $\tilde\mu=0{,}01$--$0{,}1$ & Cubre ecos de hasta 4--8 chips.\\
+FDE & FFT de 256 puntos por símbolo; $\hat H_{\mathrm{LS}}$ promediado sobre 6--7 \emph{upchirps} & Reutiliza la FFT del demodulador.\\
+Formato numérico & \texttt{float32} (referencia) y Q15/Q31 & Medir el impacto de la cuantificación.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cadena de transmisión (placa 1)}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.6cm and 0.85cm,
+  b/.style={bloque, minimum width=2.2cm, minimum height=1.2cm, font=\scriptsize}]
+  \node[sw,b] (bits) {Bits $\rightarrow$\\símbolos\\(codificador)};
+  \node[sw,b,right=of bits] (lut) {Generador de\\chirp por LUT\\Ec.~\eqref{eq:roll}};
+  \node[sw,b,right=of lut] (cem) {Emulador de\\canal: FIR $h_k$\\(+ CFO/STO)};
+  \node[sw,b,right=of cem] (int) {$\uparrow 8$ + FIR\\polifásico\\anti-imagen};
+  \node[sw,b,below=of int] (duc) {DUC a $\fs/4$\\$x_I\{1,0,\!-1,0\}$\\$-\,x_Q\{0,1,0,\!-1\}$};
+  \node[hw,b,left=of duc] (dac) {\periferico{DAC14}\\eDMA +\\\periferico{CTIMER}};
+  \node[externo,b,left=of dac] (rec) {Filtro de\\reconstrucción\\(OPAMP)};
+  \node[externo,b,left=of rec] (out) {Hacia el\\canal\\(cable)};
+  \draw[senal] (bits) -- (lut);
+  \draw[senal] (lut) -- node[etiqueta,above]{\qty{50}{\kilo\sps}} (cem);
+  \draw[senal] (cem) -- (int);
+  \draw[senal] (int) -- node[etiqueta,right]{\qty{400}{\kilo\sps}} (duc);
+  \draw[senal] (duc) -- node[etiqueta,above]{real} (dac);
+  \draw[senal] (dac) -- (rec);
+  \draw[senal] (rec) -- (out);
+\end{tikzpicture}
+\caption{Cadena de transmisión. Amarillo: \emph{firmware}; azul: periféricos;
+punteado: externo o analógico.}
+\label{fig:tx}
+\end{figure}
+
+La DUC con $f_{IF}=\fs/4$ resulta
+\begin{equation}
+  s_{IF}[n]=\operatorname{Re}\{x[n]\,e^{j\pi n/2}\}
+          = x_I[n]\cos\!\left(\tfrac{\pi n}{2}\right) - x_Q[n]\sin\!\left(\tfrac{\pi n}{2}\right),
+\end{equation}
+donde $\cos(\pi n/2)=\{1,0,-1,0,\dots\}$ y $\sin(\pi n/2)=\{0,1,0,-1,\dots\}$.
+La muestra se escala a 14 bits en binario desplazado y se carga en el DAC14 por
+eDMA, con el \periferico{CTIMER} como base de tiempo.
+
+\subsection{Consideraciones de muestreo, reconstrucción y \emph{aliasing}}
+\label{sec:muestreo}
+
+Esta sección concentra buena parte de los conceptos de la unidad de muestreo y
+conversión AD/DA:
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+  \item \textbf{Retención de orden cero del DAC.} La salida del DAC está
+        ponderada por $|\operatorname{sinc}(f/\fs)|$. En
+        $f_{IF}=\qty{100}{\kilo\hertz}$ la atenuación es de
+        \qty{-0,9}{\decibel} y en la imagen de
+        \qty{300}{\kilo\hertz} de \qty{-10,5}{\decibel}: la imagen queda sólo
+        $\approx$\qty{9,6}{\decibel} por debajo de la señal.
+  \item \textbf{Filtro de reconstrucción.} Con un Butterworth de cuarto orden
+        y $f_c=\qty{150}{\kilo\hertz}$ (dos etapas Sallen-Key con los OPAMP
+        internos) la atenuación es de $\approx$\qty{0,2}{\decibel} en
+        \qty{100}{\kilo\hertz} y de $\approx$\qty{24}{\decibel} en
+        \qty{300}{\kilo\hertz}, con lo que la imagen queda unos
+        \qty{33}{\decibel} por debajo de la señal. Con un filtro RC de primer
+        orden la imagen quedaría a menos de \qty{15}{\decibel}.
+  \item \textbf{\emph{Aliasing} en el receptor.} Muestreada a
+        $\fs'\approx\qty{400}{\kilo\sps}$, la imagen de
+        \qty{300}{\kilo\hertz} se pliega sobre $-\qty{100}{\kilo\hertz}$ más un
+        corrimiento proporcional a la diferencia de relojes
+        ($\approx$\qty{20}{\hertz} con \qty{50}{ppm}). Cae dentro de la banda
+        útil, así que no la puede eliminar ningún filtro digital: la debe
+        rechazar el filtro antialiasing analógico. Con un segundo filtro igual
+        al de reconstrucción el rechazo total supera los
+        \qty{55}{\decibel}. Este fenómeno se medirá experimentalmente como
+        parte del trabajo.
+  \item \textbf{Diezmado.} Luego de la mezcla, la componente útil ocupa
+        $\pm\qty{12,5}{\kilo\hertz}$ y la otra queda en
+        $-\qty{200}{\kilo\hertz}$. Para diezmar por 8 sin que nada se pliegue
+        sobre la banda útil, el FIR debe rechazar desde
+        $\qty{50}{\kilo\hertz}-\qty{12,5}{\kilo\hertz}=\qty{37,5}{\kilo\hertz}$.
+        Con banda de transición de \qtyrange{12,5}{37,5}{\kilo\hertz} y
+        \qty{60}{\decibel} de rechazo, la estimación de Kaiser da
+        $N\approx(60-7{,}95)/(14{,}36\cdot 25/400)\approx 58$
+        coeficientes~\cite{orfanidis1996}.
+        El mismo filtro (escalado por $L$) sirve como interpolador en el
+        transmisor.
+\end{itemize}
+
+\subsection{Canal y canales de prueba}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.5cm and 0.9cm]
+  \node[hw, minimum width=2.4cm] (tx) {Placa 1\\(TX)};
+  \node[externo, right=1.6cm of tx, yshift=0.75cm, minimum width=5.2cm] (a)
+       {Modo A (respaldo): \periferico{LPSPI}\\muestras digitales};
+  \node[externo, right=1.6cm of tx, yshift=-0.75cm, minimum width=5.2cm] (b)
+       {Modo B (principal): cable + atenuador\\(opcional: red RC/RLC)};
+  \node[hw, right=1.6cm of a, yshift=-0.75cm, minimum width=2.4cm] (rx) {Placa 2\\(RX)};
+  \draw[senal] (tx.east) -- ++(0.5,0) |- (a.west);
+  \draw[senal] (tx.east) -- ++(0.5,0) |- (b.west);
+  \draw[senal] (a.east) -- ++(0.5,0) |- (rx.west);
+  \draw[senal] (b.east) -- ++(0.5,0) |- (rx.west);
+  \node[etiqueta, below=0.2cm of b] {FIR multitrayecto emulado en TX \quad + \quad AWGN calibrado en RX};
+\end{tikzpicture}
+\caption{Modos de enlace entre placas.}
+\label{fig:canal}
+\end{figure}
+
+Los canales de prueba se expresan en muestras a $\fs=\qty{50}{\kilo\sps}$
+($\mathrm{OS}=2$), donde un período $T=1/\BW$ de Vangelista equivale a dos
+muestras. Todos se normalizan a energía unitaria.
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{C1 (Vangelista):} $\vect h=[\sqrt{0{,}8},\ 0,\ \sqrt{0{,}2}]$.
+  \item \textbf{C2 (tres trayectos):}
+        $\vect h=[0{,}8,\ 0,\ 0{,}5\,e^{j\pi/3},\ 0,\ 0{,}3\,e^{-j\pi/4}]$; tiene
+        un nulo profundo dentro de la banda útil.
+  \item \textbf{C3 (fase no mínima):} $\vect h=[\sqrt{0{,}2},\ 0,\ \sqrt{0{,}8}]$.
+        Tiene el mismo módulo que C1 pero el trayecto tardío es el más
+        fuerte, lo que pone a prueba la sincronización.
+  \item \textbf{C4 (cinco trayectos, perfil exponencial):} potencias
+        $\propto e^{-k/\tau}$ con fases aleatorias, para curvas promediadas por
+        Monte Carlo.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{figuras/resp_canales.pdf}
+\caption{Respuesta en frecuencia de los canales de prueba C1--C3 en banda base.
+C1 y C3 tienen el mismo módulo (difieren en fase), con un mínimo de
+\qty{-7}{\decibel} en el borde de la banda; C2 presenta un nulo profundo dentro
+de la banda útil.}
+\label{fig:canales}
+\end{figure}
+
+\subsection{Cadena de recepción (placa 2)}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.6cm and 0.85cm,
+  b/.style={bloque, minimum width=2.2cm, minimum height=1.2cm, font=\scriptsize}]
+  \node[externo,b] (aa) {Filtro\\antialiasing\\(OPAMP)};
+  \node[hw,b,right=of aa] (adc) {\periferico{LPADC}\\\qty{16}{\bit}\\eDMA ping-pong};
+  \node[sw,b,right=of adc] (ddc) {DDC: mezcla\\+ FIR polifásico\\+ $\downarrow 8$};
+  \node[sw,b,right=of ddc] (awgn) {AWGN\\calibrado\\(opcional)};
+  \node[sw,b,below=of awgn] (sync) {Detección de\\preámbulo, SFD,\\STO/CFO/SFO};
+  \node[sw,b,left=of sync] (eq) {\textbf{Ecualizador}\\NLMS $T/2$\\o FDE};
+  \node[sw,b,left=of eq] (dem) {\emph{Dechirp} +\\FFT + CPA\\+ argmax};
+  \node[sw,b,left=of dem] (dec) {Decodificador\\$\rightarrow$ bits};
+  \node[hw,b,below=of dec] (vcom) {\periferico{LPUART}\\VCOM\\$\rightarrow$ PC};
+  \node[mem,b,right=of vcom, minimum width=4.9cm] (met) {Métricas: SER/BER, MSE,\\$\hat{\vect h}$, $\vect w$, ciclos (DWT)};
+  \draw[senal] (aa) -- (adc);
+  \draw[senal] (adc) -- node[etiqueta,above]{\qty{400}{\kilo\sps}} (ddc);
+  \draw[senal] (ddc) -- node[etiqueta,above]{\qty{50}{\kilo\sps}} (awgn);
+  \draw[senal] (awgn) -- (sync);
+  \draw[senal] (sync) -- (eq);
+  \draw[senal] (eq) -- (dem);
+  \draw[senal] (dem) -- (dec);
+  \draw[flecha] (met) -- (vcom);
+  \draw[control] (sync.south) |- (met.east);
+  \draw[control] (eq.south) -- (eq.south |- met.north);
+\end{tikzpicture}
+\caption{Cadena de recepción. El ecualizador se entrena con el preámbulo una
+vez que la trama está sincronizada y almacenada.}
+\label{fig:rx}
+\end{figure}
+
+El receptor almacena la trama completa (con $\SF=7$ ocupa menos de
+\qty{100}{\kilo\byte}), la sincroniza con el algoritmo del trabajo previo y
+recién entonces entrena el ecualizador con el preámbulo alineado, ya que la
+señal deseada $d[n]$ requiere conocer el inicio de la trama. El núcleo
+secundario puede encargarse de la telemetría por VCOM para no perturbar el lazo
+de tiempo real.
+
+\subsection{Ecualizador NLMS complejo en C}
+
+Las funciones LMS de CMSIS-DSP (\texttt{arm\_lms\_f32},
+\texttt{arm\_lms\_norm\_f32} y sus versiones Q15/Q31) operan sobre datos
+reales~\cite{cmsis}. Para la banda base compleja se escribirá un NLMS propio; el
+Código~\ref{lst:nlms} muestra el esquema previsto, con una línea de retardo
+duplicada que evita el operador módulo y la energía del vector de entrada
+actualizada en forma recursiva.
+
+\begin{lstlisting}[caption={Esquema del paso NLMS complejo (borrador).},label={lst:nlms}]
+#include "arm_math.h"
+#define EQ_L 16                          /* coeficientes a T/2 */
+
+typedef struct { float32_t re, im; } cpx_t;
+
+static cpx_t     w[EQ_L];                /* coeficientes del ecualizador  */
+static cpx_t     xbuf[2 * EQ_L];         /* linea de retardo duplicada    */
+static uint32_t  idx = 0;
+static float32_t energia = 0.0f;         /* ||x[n]||^2 recursiva          */
+
+/* y = w^H x ; e = d - y ; w += mu/(delta+||x||^2) * x * conj(e) */
+cpx_t nlms_paso(cpx_t xin, cpx_t d, float32_t mu, float32_t delta, bool adaptar)
+{
+    idx = (idx == 0U) ? (EQ_L - 1U) : (idx - 1U);
+    /* sale la muestra mas vieja, entra la nueva */
+    energia += xin.re * xin.re + xin.im * xin.im
+             - (xbuf[idx].re * xbuf[idx].re + xbuf[idx].im * xbuf[idx].im);
+    if (energia < 0.0f) { energia = 0.0f; }   /* error de redondeo */
+    xbuf[idx] = xin;  xbuf[idx + EQ_L] = xin;
+    const cpx_t *x = &xbuf[idx];               /* x[0] = muestra actual */
+
+    cpx_t y = {0.0f, 0.0f};
+    for (uint32_t i = 0; i < EQ_L; i++) {      /* conj(w) * x */
+        y.re += w[i].re * x[i].re + w[i].im * x[i].im;
+        y.im += w[i].re * x[i].im - w[i].im * x[i].re;
+    }
+    if (adaptar) {
+        cpx_t e = { d.re - y.re, d.im - y.im };
+        float32_t g = mu / (delta + energia);
+        for (uint32_t i = 0; i < EQ_L; i++) {  /* x * conj(e) */
+            w[i].re += g * (x[i].re * e.re + x[i].im * e.im);
+            w[i].im += g * (x[i].im * e.re - x[i].re * e.im);
+        }
+    }
+    return y;
+}
+\end{lstlisting}
+
+Como variante que aprovecha CMSIS directamente, puede ecualizarse la señal
+\emph{real} en IF, antes de la DDC, con \texttt{arm\_lms\_norm\_f32} a
+\qty{400}{\kilo\sps}, usando como señal deseada el preámbulo remodulado a IF.
+Comparar ambas variantes (costo frente a desempeño) es parte del trabajo.
+
+\subsection{Presupuesto de cómputo y memoria}
+
+Los tiempos de FFT de referencia provienen de la nota de aplicación AN12383 de
+NXP~\cite{an12383}, medidos en un LPC5500 (mismo Cortex-M33 y mismo PowerQuad)
+para una FFT compleja de 512 puntos. Son una referencia de orden de magnitud:
+se volverán a medir en el MCXN947 con el contador de ciclos \texttt{DWT->CYCCNT}.
+
+\begin{table}[H]
+\centering\small
+\caption{Ciclos para una FFT compleja de 512 puntos según AN12383 y tiempo
+equivalente a \qty{150}{\mega\hertz}.}
+\label{tab:fft}
+\begin{tabular}{@{}l S[table-format=6.0] S[table-format=3.0]@{}}
+\toprule
+\textbf{Implementación} & {\textbf{Ciclos}} & {\textbf{Tiempo [\si{\micro\second}]}}\\
+\midrule
+CMSIS-DSP \texttt{arm\_cfft\_f32} & 130355 & 869\\
+CMSIS-DSP \texttt{arm\_cfft\_q31} & 140809 & 938\\
+CMSIS-DSP \texttt{arm\_cfft\_q15} & 74689  & 497\\
+PowerQuad CFFT Q31                 & 3335   & 22\\
+PowerQuad CFFT con conversión \texttt{float}$\leftrightarrow$Q31 & 8802 & 58\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{Carga estimada por segundo de señal ($\SF=7$, $\BW=\qty{25}{\kilo\hertz}$,
+195 símbolos por segundo). Valores de diseño a validar experimentalmente.}
+\label{tab:carga}
+\begin{tabular}{@{}p{6.6cm} p{4.4cm} p{3.6cm}@{}}
+\toprule
+\textbf{Bloque} & \textbf{Operaciones} & \textbf{Carga sobre \qty{150}{\mega\hertz}}\\
+\midrule
+DDC: FIR polifásico de 64 coef., salida I/Q a \qty{50}{\kilo\sps} & $\approx$\num{6,4} M MAC/s & \qtyrange{5}{10}{\percent}\\
+NLMS complejo, $L=16$, a \qty{50}{\kilo\sps} & $\approx$\numrange{7}{8} M op/s & \qtyrange{5}{10}{\percent}\\
+FFT de 512 puntos por símbolo (cota superior) & $\approx$\num{25} M ciclos/s (CMSIS) o \num{1,7} M (PowerQuad) & $\approx$\qty{17}{\percent} / \qty{1}{\percent}\\
+FDE (división por bin + IFFT) & Comparable a una FFT adicional & \qtyrange{10}{17}{\percent}\\
+\midrule
+\textbf{Total} & & \textbf{$<$\qty{50}{\percent} en \texttt{float} con CMSIS}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El orden de magnitud es consistente con Xhonneux~\emph{et~al.}~\cite{xhonneux2021},
+quienes reportan que una cadena de recepción LoRa con
+$\BW=\qty{125}{\kilo\hertz}$ y $\SF=8$ requiere como mínimo
+\qty{20}{\mega\hertz} de CPU en un Cortex-M4.
+
+\textbf{Memoria ($\SF=7$, $\mathrm{OS}=2$).} Un símbolo ocupa 256 muestras
+complejas en \texttt{float32} (\qty{2}{\kilo\byte}); una trama de unos 42
+símbolos, $\approx$\qty{86}{\kilo\byte}. Los buffers ping-pong del ADC suman
+\qty{8}{\kilo\byte} y la LUT del \emph{upchirp} \qty{2}{\kilo\byte}: en total
+menos de \qty{120}{\kilo\byte} de \qty{512}{\kilo\byte}. Con $\SF=9$ y
+$\mathrm{OS}=4$ la trama ya no entra en memoria, lo que obligaría a procesar
+símbolo a símbolo o a usar Q15. Además, la FFT de PowerQuad admite hasta 512
+puntos, suficiente para $\SF\le8$ con $\mathrm{OS}=2$.
+
+\subsection{Formato numérico y cuantificación}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Referencia en \texttt{float32}:} la FPU del M33 la hace
+        eficiente y permite comparar uno a uno con NumPy.
+  \item \textbf{Variante Q15/Q31:} \texttt{arm\_lms\_norm\_q15/q31},
+        \texttt{arm\_cfft\_q15/q31} y la FFT de PowerQuad, que trabaja en
+        punto fijo con escalado por $1/N$~\cite{an12383}. Hay que cuidar la
+        saturación y el valor mínimo representable de $\mu$.
+  \item \textbf{Efectos a medir:} SQNR del DAC14/ADC frente al de la
+        aritmética Q15, cuantificación de coeficientes y degradación de
+        SER/BER respecto de \texttt{float32}.
+\end{itemize}
+
+\subsection{Port del código del trabajo previo}
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Prototipo:} extender el \emph{notebook} con un módulo
+        \archivo{equalizer.py} (NLMS complejo, FDE LS/ZF/MMSE, estimación por
+        \emph{dechirp}) y validarlo con C1--C4.
+  \item \textbf{Vectores de prueba:} exportar desde Python tramas, canales,
+        ruido y salidas esperadas como arreglos C (\archivo{.h}) y comparar
+        las salidas de la placa con las de NumPy.
+  \item \textbf{Port modular:} \archivo{lora_mod.c}, \archivo{lora_demod.c},
+        \archivo{sync.c}, \archivo{eq_nlms.c}, \archivo{eq_fde.c},
+        \archivo{ddc_duc.c} y \archivo{channel_emu.c}, con la misma interfaz
+        que las funciones de Python.
+  \item \textbf{\emph{Hardware in the loop}:} la placa receptora envía por
+        VCOM los símbolos detectados, $\hat{\vect h}$, $\vect w$ y la curva de
+        MSE; un \emph{script} de Python grafica y calcula SER/BER.
+\end{enumerate}
+
+% ============================================================================
+\section{Resultados preliminares de simulación}
+\label{sec:prelim}
+% ============================================================================
+
+Para evaluar la factibilidad de la propuesta se extendió el simulador del
+trabajo previo con el NLMS complejo de la Ec.~\eqref{eq:nlms}. Condiciones:
+$\SF=7$, $\mathrm{OS}=2$, NLMS de $L=16$ coeficientes con $\tilde\mu=0{,}05$ y
+$\Delta=8$, entrenado \textbf{sólo con los 8 \emph{upchirps} del preámbulo}
+(2048 muestras) y congelado durante el \emph{payload}. Tras el ecualizador se
+aplica un FIR pasabajos de 33 coeficientes, se diezma por 2 y se demodula con
+\emph{dechirp} + FFT de 128 puntos. La sincronización temporal es ideal y el
+desplazamiento de bin se corrige con el bin del preámbulo, como en el trabajo
+previo. La SNR está referida al ancho de banda $\BW$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{figuras/aprendizaje_nlms.pdf}
+\caption{Curvas de aprendizaje del NLMS durante el preámbulo (promedio de 100
+realizaciones, SNR $=\qty{10}{\decibel}$, $\tilde\mu=0{,}05$, $L=16$).}
+\label{fig:aprendizaje}
+\end{figure}
+
+La Figura~\ref{fig:aprendizaje} muestra que el MSE converge durante el primer
+\emph{upchirp} y luego se mantiene cerca del piso de ruido. Aparecen picos
+periódicos en las transiciones entre chirps, donde la frecuencia salta de
+$+\BW/2$ a $-\BW/2$; ahí la señal deja de ser estrictamente de banda limitada
+y, en C1 y C3, coincide con el mínimo del canal. Estudiar este fenómeno y su
+relación con $\tilde\mu$ es uno de los puntos a profundizar.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{figuras/hw_c3.pdf}
+\caption{Canal C3, ecualizador entrenado y respuesta conjunta $|H\cdot W|$
+(SNR $=\qty{10}{\decibel}$). En el centro de la banda la respuesta conjunta es
+plana; cerca de los bordes el ecualizador no llega a compensar el mínimo del
+canal.}
+\label{fig:hw}
+\end{figure}
+
+\input{figuras/ser_resultados.tex}
+
+Estos resultados son preliminares: suponen sincronización ideal y no incluyen
+DUC/DDC, cuantificación ni relojes independientes. Sí confirman que el
+preámbulo alcanza para entrenar un ecualizador útil y justifican el trabajo
+propuesto.
+
+% ============================================================================
+\clearpage
+\section{Mapeo de conceptos de la cátedra}
+% ============================================================================
+
+\begin{table}[H]
+\centering\small
+\caption{Conceptos de la materia y bloque del proyecto donde se aplican.}
+\label{tab:mapeo}
+\begin{tabular}{@{}p{5.0cm} p{9.8cm}@{}}
+\toprule
+\textbf{Concepto} & \textbf{Dónde se aplica}\\
+\midrule
+Teorema de muestreo y \emph{aliasing} & Elección de $\fs=\qty{400}{\kilo\sps}$ frente a la IF; filtro antialiasing; plegado de la imagen del DAC (Sección~\ref{sec:muestreo}); banda de rechazo del FIR diezmador.\\
+Muestreo pasabanda / submuestreo & Análisis de la IF; variante opcional con IF por encima de $\fs/2$.\\
+Cuantificación & DAC14 y ADC de 16 bits; comparación \texttt{float32} frente a Q15/Q31.\\
+Conversión DA y retención de orden cero & Atenuación $\operatorname{sinc}$ e imágenes del DAC; diseño del filtro de reconstrucción.\\
+Interpolación y diezmado & $\uparrow 8$ en el transmisor y $\downarrow 8$ en el receptor con FIR polifásicos.\\
+DUC / DDC & Mezcla digital a $\fs/4$ y filtrado pasabajos.\\
+Filtros FIR (ventanas, Parks-McClellan, Gibbs, estructuras, fase lineal) & Filtros multitasa; emulador de canal; el ecualizador es un FIR transversal.\\
+Buffers circulares y tiempo real & Estado del FIR y del NLMS; ping-pong con DMA; disparos por \periferico{CTIMER}.\\
+DFT / FFT / IFFT & Demodulación (\emph{dechirp} + FFT); FDE; estimación de canal.\\
+Ventaneo / STFT & Espectrogramas de chirps para depuración; efecto del \emph{zero padding}.\\
+Filtro de Wiener & Solución óptima $\vect R^{-1}\vect p$ calculada fuera de línea como referencia.\\
+Máxima pendiente / Newton & Fundamento del LMS como gradiente estocástico; NLMS como paso normalizado.\\
+LMS / NLMS ($\mu$, cota por $\operatorname{tr}\vect R$, desajuste, curva de aprendizaje) & Ecualizador temporal entrenado con el preámbulo.\\
+Modelado inverso con señal deseada retrasada & Configuración del ecualizador ($\Delta=L/2$).\\
+Identificación de planta & Estimación de $\hat{\vect h}$ con LMS como alternativa a la estimación por \emph{dechirp}.\\
+Punto fijo Q7/Q15/Q31 y CMSIS-DSP & \texttt{arm\_lms\_norm\_q15/q31}, \texttt{arm\_cfft\_q15/q31}, PowerQuad.\\
+Comunicación entre periféricos & \periferico{LPSPI} (enlace digital), \periferico{LPUART}/VCOM (telemetría).\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Plan de trabajo}
+% ============================================================================
+
+\subsection{Metodología}
+Se sigue el mismo esquema que dio resultado en el trabajo previo:
+\textbf{simular primero, integrar después y agregar un elemento por vez}. Cada
+bloque se valida contra su par en Python con vectores de prueba antes de
+integrarlo, y cada etapa de la Figura~\ref{fig:etapas} se cierra con una
+medición que se conserva como referencia para la siguiente.
+
+\subsection{Cronograma tentativo}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=0.55cm, y=0.62cm]
+  % grilla de semanas (la semana s ocupa el intervalo [s-1, s])
+  \foreach \s in {1,...,16} {
+    \node[font=\scriptsize] at (\s-0.5, 0.7) {\s};
+    \draw[grismedio!40] (\s-1, 0.3) -- (\s-1, -11.0);
+  }
+  \draw[grismedio!40] (16, 0.3) -- (16, -11.0);
+  \node[font=\scriptsize\bfseries, anchor=east] at (-0.2, 0.7) {Semana};
+  % tareas: fila / nombre / semana inicial / semana final / color
+  \foreach \f/\n/\i/\e/\c in {
+     1/{Revisión bibliográfica y prototipo Python}/1/2/bloquesw,
+     2/{Port a C, vectores de prueba, \emph{loopback} digital}/3/4/bloquesw,
+     3/{NLMS y FDE en C; medición de ciclos}/5/6/bloquesw,
+     4/{Enlace digital SPI + emulador de canal}/7/7/bloquehw,
+     5/{DUC/DDC, FIR multitasa, DAC14 + ADC + DMA}/8/9/bloquehw,
+     6/{Enlace analógico entre placas, filtros}/10/11/bloquehw,
+     7/{Campaña de mediciones (SER/BER, Q15)}/12/13/bloquemem,
+     8/{Enlace acústico (opcional)}/14/14/white,
+     9/{Informe final, presentación, repositorio}/15/16/bloquemem} {
+    \node[font=\scriptsize, anchor=east, text width=6.15cm, align=right] at (-0.2, -\f*1.15+0.6) {\n};
+    \draw[draw=azulunc, fill=\c, rounded corners=1.5pt]
+      (\i-1, -\f*1.15+0.3) rectangle (\e, -\f*1.15+0.9);
+  }
+  % hitos (al final de la semana indicada)
+  \foreach \s/\t in {7/{Hito 1}, 11/{Hito 2}, 16/{Entrega}} {
+    \fill[rojoaviso] (\s, -10.7) -- ++(0.15,0.2) -- ++(-0.15,0.2) -- ++(-0.15,-0.2) -- cycle;
+    \node[font=\scriptsize, anchor=north] at (\s, -10.75) {\t};
+  }
+\end{tikzpicture}
+\caption{Cronograma tentativo para un cuatrimestre de 16 semanas.}
+\label{fig:gantt}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\caption{Hitos y entregables.}
+\label{tab:hitos}
+\begin{tabular}{@{}p{1.6cm} p{6.0cm} p{7.2cm}@{}}
+\toprule
+\textbf{Semana} & \textbf{Etapa} & \textbf{Entregable}\\
+\midrule
+1--2 & Revisión bibliográfica; prototipo del ecualizador en Python & Curvas SER/BER para C1--C4 con y sin ecualizador (simulación).\\
+3--4 & Port a C de modulador y demodulador; \emph{loopback} digital & Coincidencia con Python (error relativo $<10^{-5}$ en \texttt{float32}).\\
+5--6 & NLMS y FDE en C; medición de ciclos & Tabla de ciclos por símbolo; curva de aprendizaje embebida.\\
+7 & Enlace digital SPI entre placas & \textbf{Hito 1:} enlace digital con ecualizador funcionando.\\
+8--9 & DUC/DDC, FIR multitasa, DAC14 + ADC por DMA; \emph{loopback} analógico & Espectros de la IF; verificación de \emph{aliasing} e imágenes.\\
+10--11 & Enlace analógico entre placas; filtros; AWGN calibrado & \textbf{Hito 2:} enlace analógico entre placas.\\
+12--13 & Campaña de mediciones & Curvas experimentales frente a la simulación; \texttt{float32} frente a Q15/PowerQuad.\\
+14 & \emph{(Opcional)} enlace acústico & Respuesta impulsiva estimada de la sala; SER en canal real.\\
+15--16 & Cierre & Informe final, presentación y repositorio documentado.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Recursos y materiales}
+
+\begin{table}[H]
+\centering\small
+\caption{Recursos necesarios.}
+\label{tab:recursos}
+\begin{tabular}{@{}p{6.4cm} p{1.6cm} p{6.8cm}@{}}
+\toprule
+\textbf{Ítem} & \textbf{Cant.} & \textbf{Observación}\\
+\midrule
+FRDM-MCXN947 & 2 & \completar{confirmar disponibilidad (propias o de la cátedra)}\\
+Cables Dupont, coaxiles BNC/SMA, protoboard & -- & Enlace digital y analógico.\\
+Resistencias, capacitores, OPAMP externo (opcional) & -- & Filtros Sallen-Key (también con los OPAMP internos).\\
+Osciloscopio / analizador de espectro & 1 & Laboratorio de la facultad: verificación de DAC, IF y filtros.\\
+Amplificador de audio, parlante, micrófono electret con preamplificador & 1 juego & Sólo para la extensión acústica.\\
+Software & -- & MCUXpresso IDE/VS Code + SDK (\periferico{LPADC}, \periferico{DAC14}, \periferico{CTIMER}, eDMA, \periferico{LPSPI}, \periferico{LPUART}, PowerQuad), CMSIS-DSP, Python (NumPy/SciPy), MATLAB (opcional).\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Riesgos y mitigaciones}
+% ============================================================================
+
+\begin{table}[H]
+\centering\small
+\caption{Riesgos identificados (P: probabilidad, I: impacto).}
+\label{tab:riesgos}
+\begin{tabular}{@{}p{5.2cm} c c p{7.4cm}@{}}
+\toprule
+\textbf{Riesgo} & \textbf{P} & \textbf{I} & \textbf{Mitigación}\\
+\midrule
+Salida de los DAC no accesible en los conectores & Media & Alto & Revisar esquemático en la semana 1; alternativas: otro \emph{pad}, DAC12 o enlace digital.\\
+Canal analógico ``demasiado limpio'' (SINAD $\approx$\qty{80}{\decibel}) & Alta & Medio & AWGN digital calibrado; atenuador para acercarse al piso de ruido.\\
+Errores de sincronización que enmascaran al ecualizador (canal C3) & Media & Alto & Evaluar primero con sincronización ideal y luego con la de Xu \emph{et~al.}; reportar ambos casos.\\
+Entrenamiento deficiente a SNR muy baja & Alta & Medio & Promediar $\hat H$ sobre todo el preámbulo; inicializar con la estimación por \emph{dechirp}; evaluar desactivar el ecualizador bajo un umbral de SNR estimada.\\
+Divergencia o desajuste del NLMS en Q15 & Media & Medio & Empezar en \texttt{float32}; $\tilde\mu$ conservador; saturación controlada.\\
+Propagación de errores en modo DD & Media & Medio & Adaptar sólo con el preámbulo y congelar en el \emph{payload}; DD sólo si el pico supera un umbral.\\
+Límite de 512 puntos de PowerQuad & Baja & Bajo & $\SF\le8$ con $\mathrm{OS}=2$; si no, CMSIS o descomposición~\cite{an14807}.\\
+Reverberación acústica mayor que $\Tsym$ & Alta & Bajo & Distancias cortas, material absorbente, $\BW$ menor; queda como trabajo exploratorio.\\
+Tiempo de integración subestimado & Media & Alto & El Hito 1 (enlace digital) ya constituye un trabajo completo y evaluable.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Criterios de validación y resultados esperados}
+% ============================================================================
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+  \item \textbf{Funcional:} transmisión de ``Hola Mundo'' y de tramas
+        aleatorias entre placas, con SER nula en canal plano y SNR alta.
+  \item \textbf{Ecualización:} en C1 y C2 el ecualizador debe acercar la curva
+        de SER/BER a la del canal plano; la pérdida residual objetivo (menor a
+        \qty{1}{\decibel}) se fijará en función de la simulación. En C3 se
+        espera que la ecualización elimine el piso de error del receptor sin
+        ecualizar.
+  \item \textbf{Convergencia:} curva de aprendizaje promediada que converja
+        dentro del preámbulo, con desajuste medido coherente con la teoría.
+  \item \textbf{Respuesta en frecuencia:} $|H\cdot W|$ plana dentro de
+        $\pm\qty{1}{\decibel}$ en la parte central de la banda útil para C1.
+  \item \textbf{Tiempo real:} procesamiento por símbolo menor que
+        $\Tsym=\qty{5,12}{\milli\second}$ con margen mayor al
+        \qty{50}{\percent}, medido con \texttt{DWT->CYCCNT}; uso de RAM
+        reportado.
+  \item \textbf{Numérico:} degradación de Q15 frente a \texttt{float32} menor
+        a \qty{0,5}{\decibel} (objetivo).
+\end{itemize}
+
+% ============================================================================
+\section{Consideraciones finales}
+% ============================================================================
+
+La propuesta da continuidad directa al trabajo de Comunicaciones Digitales:
+toma un receptor LoRa ya validado y le agrega el bloque que quedó pendiente,
+usando como herramientas los contenidos centrales de la materia. La elección
+del enlace analógico en IF permite ejercitar muestreo, \emph{aliasing},
+conversión y filtrado multitasa con hardware real sin depender de RF, y el
+enlace digital por SPI garantiza un resultado evaluable aun si surgen
+problemas con la parte analógica.
+
+Quedan por confirmar en la primera semana: el acceso físico a las salidas de
+los DAC, las capacidades del núcleo secundario y los tiempos reales de FFT en
+el MCXN947. Los costos indicados son orientativos.
+
+% ============================================================================
+\begin{thebibliography}{99}
+\addcontentsline{toc}{section}{Referencias}
+\small
+
+\bibitem{vangelista2017}
+L.~Vangelista, ``Frequency Shift Chirp Modulation: The LoRa Modulation,''
+\emph{IEEE Signal Processing Letters}, vol.~24, no.~12, pp.~1818--1821,
+dic.~2017, doi: 10.1109/LSP.2017.2762960.
+
+\bibitem{xu2022}
+Z.~Xu, P.~Xie, S.~Tong y J.~Wang, ``From Demodulation to Decoding: Toward
+Complete LoRa PHY Understanding and Implementation,'' \emph{ACM Transactions on
+Sensor Networks}, vol.~18, 2022, doi: 10.1145/3546869.
+
+\bibitem{savaux2021}
+V.~Savaux y P.~Savelli, ``Frequency domain preamble-based channel estimation
+and equalisation in LoRa,'' \emph{International Journal of Mobile Network
+Design and Innovation}, vol.~10, no.~2, pp.~74--81, 2021.
+
+\bibitem{demeslay2022teo}
+C.~Demeslay, P.~Rostaing y R.~Gautier, ``Theoretical Performance of LoRa
+System in Multi-Path and Interference Channels,'' arXiv:2201.03825, 2022.
+
+\bibitem{demeslay2022rx}
+C.~Demeslay, P.~Rostaing y R.~Gautier, ``Simple and Efficient LoRa Receiver
+Scheme for Multi-Path Channel,'' arXiv:2203.10783, 2022.
+
+\bibitem{almeida2020}
+I.~B.~F. de~Almeida, M.~Chafii, A.~Nimr y G.~Fettweis, ``In-phase and
+Quadrature Chirp Spread Spectrum for IoT Communications,'' arXiv:2009.10421,
+2020.
+
+\bibitem{almeida2021}
+I.~B.~F. de~Almeida, M.~Chafii, A.~Nimr y G.~Fettweis, ``Alternative Chirp
+Spread Spectrum Techniques for LPWANs,'' arXiv:2102.09250, 2021.
+
+\bibitem{xhonneux2021}
+M.~Xhonneux, J.~Louveaux y D.~Bol, ``Implementing a LoRa Software-Defined
+Radio on a General-Purpose ULP Microcontroller,'' en \emph{Proc. IEEE Workshop
+on Signal Processing Systems (SiPS)}, 2021, pp.~105--110,
+doi: 10.1109/SiPS52927.2021.00027.
+
+\bibitem{lee2015}
+H.~Lee, T.~H. Kim, J.~W. Choi y S.~Choi, ``Chirp signal-based aerial acoustic
+communication for smart devices,'' en \emph{Proc. IEEE INFOCOM}, 2015.
+
+\bibitem{ucomms2022}
+``Taking LoRa for a Dive: CSS for Low-Power Acoustic Underwater
+Communication,'' en \emph{Proc. Underwater Communications and Networking
+Conference (UComms)}, 2022.
+
+\bibitem{uwlora2023}
+``Combating Multi-path Interference to Improve Chirp-based Underwater Acoustic
+Communication,'' arXiv:2311.17624, 2023.
+
+\bibitem{nxp_ds}
+NXP Semiconductors, \emph{MCX N94x/N54x Product Data Sheet}, MCXNP184M150F70,
+Rev.~9, 2026.
+
+\bibitem{nxp_rm}
+NXP Semiconductors, \emph{MCX Nx4x Reference Manual}, MCXNX4XRM.
+
+\bibitem{nxp_um}
+NXP Semiconductors, \emph{UM12018: FRDM-MCXN947 Board User Manual}, Rev.~2.0,
+2024.
+
+\bibitem{an12383}
+NXP Semiconductors, \emph{AN12383: Computing FFT with PowerQuad and CMSIS-DSP
+on LPC5500}, 2023.
+
+\bibitem{an14807}
+NXP Semiconductors, \emph{AN14807: Accelerate FFT Computation with PowerQuad},
+2025.
+
+\bibitem{cmsis}
+Arm Ltd., \emph{CMSIS-DSP Software Library: LMS and Normalized LMS Filters,
+Transform Functions}, documentación en línea.
+
+\bibitem{sx1276}
+Semtech, \emph{SX1276/77/78/79 -- 137\,MHz to 1020\,MHz Low Power Long Range
+Transceiver}, hoja de datos.
+
+\bibitem{at86rf215}
+Microchip (Atmel), \emph{AT86RF215 Device Family}, hoja de datos.
+
+\bibitem{enacom}
+Ministerio de Modernización, Resolución 581/2018; ENACOM, Resolución
+4653/2019; Norma Técnica ENACOM-Q2-60.14.
+
+\bibitem{haykin2014}
+S.~Haykin, \emph{Adaptive Filter Theory}, 5.\textsuperscript{a}~ed.
+Pearson, 2014.
+
+\bibitem{widrow1985}
+B.~Widrow y S.~D. Stearns, \emph{Adaptive Signal Processing}.
+Prentice-Hall, 1985.
+
+\bibitem{proakis2008}
+J.~G. Proakis y M.~Salehi, \emph{Digital Communications}, 5.\textsuperscript{a}~ed.
+McGraw-Hill, 2008.
+
+\bibitem{orfanidis1996}
+S.~J. Orfanidis, \emph{Introduction to Signal Processing}. Prentice-Hall,
+1996.
+
+\bibitem{rimoldi2016}
+B.~Rimoldi, \emph{Principles of Digital Communication: A Top-Down Approach}.
+Cambridge University Press, 2016.
+
+\bibitem{oppenheim1997}
+A.~V. Oppenheim y A.~S. Willsky, \emph{Signals and Systems}, 2.\textsuperscript{a}~ed.
+Prentice-Hall, 1997.
+
+\bibitem{loraphy}
+jkadbear, \emph{LoRaPHY: Complete MATLAB implementation of LoRa PHY},
+repositorio GitHub.
+
+\bibitem{costamagna2025}
+M.~J. Costamagna, ``Proyecto Integrador: Diseño e implementación de un sistema
+de comunicación LoRa,'' Comunicaciones Digitales, FCEFyN--UNC, 2025.
+Repositorio GitHub \texttt{Mati-Costamagna/Proyecto-Integrador-ComDig-2025},
+\emph{commit} 9a0a8c7.
+
+\end{thebibliography}
+
+\end{document}
