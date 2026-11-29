@@ -1,0 +1,3 @@
+# Dependencias del paquete Python del TP Final.
+# La issue #6 agrega NumPy, SciPy y Matplotlib al incorporar el simulador.
+pytest>=8

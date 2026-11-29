@@ -1,0 +1,35 @@
+"""Parámetros de diseño del TP Final.
+
+Espejo de `firmware/common/lora_params.h`, con los mismos nombres y valores.
+`tests/test_config.py` falla si los dos archivos no coinciden: cualquier cambio
+se hace en los dos a la vez.
+
+Valores: Tabla 5 del anteproyecto. Sólo están los que el anteproyecto fija; los
+que da como rango los agrega la issue que los decide.
+"""
+
+# ---- Modulación FSCM (sección 3.1) ----
+LORA_SF = 7                                   # spreading factor (8 como variante)
+LORA_M = 1 << LORA_SF                         # símbolos posibles: 2^SF = 128
+LORA_BW_HZ = 25_000                           # ancho de banda escalado
+LORA_OS = 2                                   # sobremuestreo en banda base: fs / BW
+LORA_FS_HZ = LORA_BW_HZ * LORA_OS             # banda base: 50 kS/s
+LORA_MUESTRAS_SIMBOLO = LORA_M * LORA_OS      # 256 muestras complejas por símbolo
+
+# ---- Trama (igual que en el trabajo previo) ----
+LORA_PREAMBULO_UPCHIRPS = 8
+LORA_SFD_CUARTOS = 9                          # 2,25 downchirps = 9 cuartos de símbolo
+LORA_PAYLOAD_SIMBOLOS = 32                    # 16 a 32; 32 en la simulación preliminar
+
+# ---- Conversión DAC/ADC y DUC/DDC (secciones 5.2 y 6.2) ----
+CONV_FACTOR = 8                               # interpolación L = diezmado M_d
+CONV_FS_HZ = LORA_FS_HZ * CONV_FACTOR         # DAC14 y ADC: 400 kS/s
+CONV_FIF_HZ = CONV_FS_HZ // 4                 # IF = fs/4 = 100 kHz: mezclador {1,0,-1,0}
+
+# ---- Ecualizador NLMS: valores de la simulación preliminar (sección 7) ----
+EQ_L = 16                                     # coeficientes complejos a T/2
+EQ_DELTA = EQ_L // 2                          # retardo de la señal deseada d[n]
+EQ_MU = 0.05                                  # paso normalizado, 0 < mu < 2
+
+# ---- Ecualizador en frecuencia (sección 3.5) ----
+FDE_N_FFT = LORA_MUESTRAS_SIMBOLO             # una FFT de 256 puntos por símbolo

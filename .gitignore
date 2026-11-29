@@ -5,6 +5,17 @@ Debug/
 Release/
 
 
+# Python
+
+__pycache__/
+
+*.pyc
+
+.pytest_cache/
+
+.venv/
+
+
 # Eclipse metadata
 
 .metadata/

@@ -1,0 +1,48 @@
+/*
+ * lora_params.h - Parametros de diseno del TP Final.
+ *
+ * UNICA fuente de verdad de los parametros para el firmware (TX, RX y core1).
+ * Su espejo en Python es TPFinal/python/config.py, con los mismos nombres:
+ * TPFinal/python/tests/test_config.py falla si los dos archivos no coinciden.
+ *
+ * Valores: Tabla 5 del anteproyecto ("Parametros de diseno propuestos"). Solo
+ * estan los que el anteproyecto fija; los que da como rango (coeficientes del
+ * FIR multitasa, upchirps usados por el FDE, etc.) los agrega la issue que
+ * los decide.
+ *
+ * Para que el test de Python lo pueda leer:
+ *   - una macro por linea: #define NOMBRE expresion
+ *   - solo literales enteros (sufijo U) o float (sufijo f), parentesis,
+ *     + - * / << y macros de este archivo definidas mas arriba
+ */
+
+#ifndef LORA_PARAMS_H
+#define LORA_PARAMS_H
+
+/* ---- Modulacion FSCM (seccion 3.1) ---- */
+#define LORA_SF                 7U                          /* spreading factor (8 como variante) */
+#define LORA_M                  (1U << LORA_SF)             /* simbolos posibles: 2^SF = 128 */
+#define LORA_BW_HZ              25000U                      /* ancho de banda escalado */
+#define LORA_OS                 2U                          /* sobremuestreo en banda base: fs / BW */
+#define LORA_FS_HZ              (LORA_BW_HZ * LORA_OS)      /* banda base: 50 kS/s */
+#define LORA_MUESTRAS_SIMBOLO   (LORA_M * LORA_OS)          /* 256 muestras complejas por simbolo */
+
+/* ---- Trama (igual que en el trabajo previo) ---- */
+#define LORA_PREAMBULO_UPCHIRPS 8U
+#define LORA_SFD_CUARTOS        9U                          /* 2,25 downchirps = 9 cuartos de simbolo */
+#define LORA_PAYLOAD_SIMBOLOS   32U                         /* 16 a 32; 32 en la simulacion preliminar */
+
+/* ---- Conversion DAC/ADC y DUC/DDC (secciones 5.2 y 6.2) ---- */
+#define CONV_FACTOR             8U                          /* interpolacion L = diezmado M_d */
+#define CONV_FS_HZ              (LORA_FS_HZ * CONV_FACTOR)  /* DAC14 y ADC: 400 kS/s */
+#define CONV_FIF_HZ             (CONV_FS_HZ / 4U)           /* IF = fs/4 = 100 kHz: mezclador {1,0,-1,0} */
+
+/* ---- Ecualizador NLMS: valores de la simulacion preliminar (seccion 7) ---- */
+#define EQ_L                    16U                         /* coeficientes complejos a T/2 */
+#define EQ_DELTA                (EQ_L / 2U)                 /* retardo de la senal deseada d[n] */
+#define EQ_MU                   0.05f                       /* paso normalizado, 0 < mu < 2 */
+
+/* ---- Ecualizador en frecuencia (seccion 3.5) ---- */
+#define FDE_N_FFT               LORA_MUESTRAS_SIMBOLO       /* una FFT de 256 puntos por simbolo */
+
+#endif /* LORA_PARAMS_H */
