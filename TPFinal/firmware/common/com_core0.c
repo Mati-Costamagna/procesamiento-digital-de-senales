@@ -66,9 +66,12 @@ bool com_core1_listo(void)
 /*******************************************************************************
  * Cola de texto hacia el core1
  ******************************************************************************/
+/* Si el core1 todavia no arranco, el texto queda en la cola y sale cuando
+ * arranque: asi no se pierde el saludo si el core1 tarda (por ejemplo, con
+ * el depurador). Solo se descarta si la cola esta llena y nadie la vacia. */
 static void poner_en_cola(const char *texto, uint32_t largo)
 {
-    if (!com_core1_listo() || (largo > COMPARTIDA_TX_TAMANO))
+    if (largo > COMPARTIDA_TX_TAMANO)
     {
         return;
     }
@@ -76,9 +79,9 @@ static void poner_en_cola(const char *texto, uint32_t largo)
     const uint32_t inicio = DWT->CYCCNT;
     while ((COMPARTIDA_TX_TAMANO - (compartida->tx_escritos - compartida->tx_leidos)) < largo)
     {
-        if (vencido(inicio, ESPERA_COLA_MS))
+        if (!com_core1_listo() || vencido(inicio, ESPERA_COLA_MS))
         {
-            return;   /* el core1 no la vacia: se descarta el texto */
+            return;   /* nadie vacia la cola: se descarta el texto */
         }
     }
 

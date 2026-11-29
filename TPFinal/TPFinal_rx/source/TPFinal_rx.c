@@ -63,8 +63,9 @@ int main(void)
     BOARD_InitBootPins();
     BOARD_InitBootClocks();
 
-    const bool core1_funciona = com_iniciar(ESPERA_CORE1_MS);
-    GPIO_PinWrite(BOARD_LED_BLUE_GPIO, BOARD_LED_BLUE_GPIO_PIN, core1_funciona ? LED_APAGADO : LED_ENCENDIDO);
+    /* Si el core1 tarda mas que ESPERA_CORE1_MS, el saludo queda en la cola
+     * de la memoria compartida y sale cuando el core1 arranque. */
+    (void)com_iniciar(ESPERA_CORE1_MS);
     enviar_saludo();
 
     const uint32_t ciclos_parpadeo = PARPADEO_MS * (SystemCoreClock / 1000U);
@@ -78,9 +79,14 @@ int main(void)
             ejecutar_comando(comando);
         }
 
-        if (core1_funciona && ((DWT->CYCCNT - ultimo_parpadeo) >= ciclos_parpadeo))
+        if (!com_core1_listo())
         {
-            ultimo_parpadeo += ciclos_parpadeo;
+            GPIO_PinWrite(BOARD_LED_BLUE_GPIO, BOARD_LED_BLUE_GPIO_PIN, LED_ENCENDIDO);   /* fijo */
+            ultimo_parpadeo = DWT->CYCCNT;
+        }
+        else if ((DWT->CYCCNT - ultimo_parpadeo) >= ciclos_parpadeo)
+        {
+            ultimo_parpadeo = DWT->CYCCNT;
             GPIO_PortToggle(BOARD_LED_BLUE_GPIO, 1UL << BOARD_LED_BLUE_GPIO_PIN);
         }
     }

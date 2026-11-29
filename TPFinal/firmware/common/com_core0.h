@@ -19,15 +19,18 @@
 
 /* Inicializa la memoria compartida, arranca el core1 con el MCMGR y espera
  * hasta espera_ms (maximo 20000) a que avise que la UART esta lista.
- * Devuelve true si el core1 respondio. */
+ * Devuelve true si el core1 respondio a tiempo. Hay que llamarla antes que
+ * a las demas funciones. */
 bool com_iniciar(uint32_t espera_ms);
 
-/* true si hay un core1 atendiendo la UART. */
+/* true si hay un core1 atendiendo la UART. Puede pasar a true despues de
+ * com_iniciar si el core1 tardo mas que espera_ms. */
 bool com_core1_listo(void);
 
-/* printf hacia la PC (hasta 511 caracteres por llamada). Si la cola esta
- * llena espera hasta 2 s a que el core1 la vacie; sin core1, descarta.
- * Usa un buffer estatico: no llamarla desde interrupciones. */
+/* printf hacia la PC (hasta 511 caracteres por llamada). El texto queda en
+ * la cola aunque el core1 todavia no haya arrancado y sale cuando arranque.
+ * Si la cola esta llena espera hasta 2 s a que el core1 la vacie; si no hay
+ * core1, descarta. Usa un buffer estatico: no llamarla desde interrupciones. */
 void com_enviar(const char *formato, ...) __attribute__((format(printf, 1, 2)));
 
 /* Saca la proxima linea de comando de la cola. Devuelve false si no hay. */
