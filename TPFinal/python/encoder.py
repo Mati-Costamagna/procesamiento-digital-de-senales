@@ -23,6 +23,22 @@ def codificar(bits, sf=config.LORA_SF):
     return bits.reshape(-1, sf).astype(np.int64) @ pesos
 
 
+def texto_a_bits(texto, sf=config.LORA_SF):
+    """Cada carácter en SF bits, MSB primero (`ascii_a_bits` del trabajo previo).
+
+    Con SF = 7 u 8 cada carácter ASCII es exactamente un símbolo: su código.
+    """
+    codigos = np.array([ord(c) for c in texto], dtype=np.int64)
+    if np.any(codigos >= 1 << sf):
+        raise ValueError(f"hay caracteres que no entran en {sf} bits")
+    return decodificar(codigos, sf)
+
+
+def bits_a_texto(bits, sf=config.LORA_SF):
+    """Inverso de `texto_a_bits`."""
+    return "".join(chr(c) for c in codificar(bits, sf))
+
+
 def decodificar(simbolos, sf=config.LORA_SF):
     """Inverso de `codificar`: SF bits por símbolo, el MSB primero."""
     simbolos = np.asarray(simbolos, dtype=np.int64)

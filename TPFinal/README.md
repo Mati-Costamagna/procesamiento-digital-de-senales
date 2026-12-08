@@ -36,6 +36,7 @@ Los tres proyectos lo ven como la carpeta enlazada `common`, configurada en el `
 | `lora_params.h` | Parámetros de diseño (Tabla 5 del anteproyecto). Única fuente de verdad para el firmware. |
 | `compartida.h` | Memoria compartida core0 ↔ core1: direcciones y estructura de las dos colas. |
 | `com_core0.c/.h` | Lado core0: arranque del core1, `com_enviar()` (printf hacia la PC), `com_leer_comando()`. |
+| `test_vectors/tv_*.h` | Vectores de prueba generados desde Python, uno por bloque del port a C. **No se editan a mano.** |
 
 ### Parámetros: C y Python sincronizados
 
@@ -46,6 +47,17 @@ cd TPFinal/python
 python -m pip install -r requirements.txt
 python -m pytest
 ```
+
+### Vectores de prueba
+
+Cada bloque en C se valida contra su par de Python con los headers de `firmware/common/test_vectors/`. Se regeneran todos con un solo comando, y hay que hacerlo después de cambiar `lora_params.h` o el simulador:
+
+```
+cd TPFinal/python
+python gen_test_vectors.py
+```
+
+Cada header comprueba con `#error` que `lora_params.h` no cambió desde que se generó, y `pytest` falla si los headers del repositorio no coinciden con los que produce el generador. Los complejos van intercalados (re, im), como en CMSIS-DSP, y los `float` se comparan con error relativo menor que `TV_TOL_F32` (1e-5).
 
 ## Importar y compilar en MCUXpresso
 

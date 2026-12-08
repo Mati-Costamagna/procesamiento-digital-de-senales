@@ -6,7 +6,7 @@ interleaving ni Gray (alcance del anteproyecto, sección 2.3).
 import numpy as np
 import pytest
 
-from encoder import codificar, decodificar
+from encoder import bits_a_texto, codificar, decodificar, texto_a_bits
 
 
 @pytest.mark.parametrize("sf", [7, 8])
@@ -43,3 +43,18 @@ def test_rechaza_simbolos_fuera_de_rango():
         decodificar([128], 7)
     with pytest.raises(ValueError):
         decodificar([-1], 7)
+
+
+def test_cada_caracter_ascii_ocupa_sf_bits_y_es_un_simbolo():
+    # Igual que ascii_a_bits del trabajo previo: con SF = 7 el símbolo de cada
+    # carácter es su código ASCII ("Hola Mundo" del criterio de #17).
+    bits = texto_a_bits("Hola Mundo", 7)
+
+    assert bits.size == 10 * 7
+    np.testing.assert_array_equal(codificar(bits, 7), [ord(c) for c in "Hola Mundo"])
+    assert bits_a_texto(bits, 7) == "Hola Mundo"
+
+
+def test_rechaza_caracteres_que_no_entran_en_sf_bits():
+    with pytest.raises(ValueError):
+        texto_a_bits("ñ", 7)        # 241 >= 2^7
