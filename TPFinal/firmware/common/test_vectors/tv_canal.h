@@ -5,6 +5,7 @@
  * Regenerar con: cd TPFinal/python && python gen_test_vectors.py
  *
  * Parametros: SF = 7, OS = 2, ZP = 8, BW = 25000 Hz.
+ * Semilla: [2026, 4] (numpy.random.default_rng).
  * Complejos intercalados (re, im), como los usa CMSIS-DSP.
  * float: comparar con error relativo max|c - ref| / max|ref| < TV_TOL_F32.
  * Q15/Q31: redondeo al mas cercano con saturacion; tolerancia de 1 LSB.

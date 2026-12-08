@@ -57,6 +57,7 @@ class Header:
     descripcion: str
     macros: list = field(default_factory=list)      # (nombre, literal C, comentario)
     arreglos: list = field(default_factory=list)
+    semilla: list = None                            # la completa `generar`
 
 
 # ---- Conversión de valores ------------------------------------------------------
@@ -110,6 +111,7 @@ def escribir(header, carpeta):
         " * Regenerar con: cd TPFinal/python && python gen_test_vectors.py",
         " *",
         f" * Parametros: SF = {p.LORA_SF}, OS = {p.LORA_OS}, ZP = {p.LORA_ZP}, BW = {p.LORA_BW_HZ} Hz.",
+        *([f" * Semilla: {header.semilla} (numpy.random.default_rng)."] if header.semilla else []),
         " * Complejos intercalados (re, im), como los usa CMSIS-DSP.",
         " * float: comparar con error relativo max|c - ref| / max|ref| < TV_TOL_F32.",
         " * Q15/Q31: redondeo al mas cercano con saturacion; tolerancia de 1 LSB.",
@@ -281,6 +283,7 @@ def generar(carpeta=DESTINO):
     for k, (nombre, construir) in enumerate(HEADERS.items()):
         header = construir(np.random.default_rng([SEMILLA, k]))
         assert header.nombre == nombre
+        header.semilla = [SEMILLA, k]
         tamanos[nombre] = escribir(header, Path(carpeta))
     return tamanos
 

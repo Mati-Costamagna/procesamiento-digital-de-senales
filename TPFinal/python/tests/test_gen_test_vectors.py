@@ -103,6 +103,8 @@ def test_cada_header_verifica_los_parametros_con_los_que_se_genero(generados):
         assert '#include "lora_params.h"' in texto
         assert f"LORA_SF != {config.LORA_SF}U" in texto and "#error" in texto
         assert "gen_test_vectors.py" in texto
+        k = list(gtv.HEADERS).index(ruta.stem)
+        assert f"Semilla: [{gtv.SEMILLA}, {k}]" in texto
 
 
 def test_el_total_entra_holgado_en_la_flash(generados):
