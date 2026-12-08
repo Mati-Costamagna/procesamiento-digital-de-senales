@@ -26,6 +26,9 @@
 #define LORA_OS                 2U                          /* sobremuestreo en banda base: fs / BW */
 #define LORA_FS_HZ              (LORA_BW_HZ * LORA_OS)      /* banda base: 50 kS/s */
 #define LORA_MUESTRAS_SIMBOLO   (LORA_M * LORA_OS)          /* 256 muestras complejas por simbolo */
+#define LORA_ZP                 8U                          /* zero padding de la FFT del dechirp. Provisorio: */
+                                                            /* 256 * 8 = 2048 puntos supera la cota de 512 del */
+                                                            /* presupuesto (seccion 6.7); lo decide #18 / #19 */
 
 /* ---- Trama (igual que en el trabajo previo) ---- */
 #define LORA_PREAMBULO_UPCHIRPS 8U

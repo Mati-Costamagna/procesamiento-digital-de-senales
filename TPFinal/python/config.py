@@ -15,6 +15,9 @@ LORA_BW_HZ = 25_000                           # ancho de banda escalado
 LORA_OS = 2                                   # sobremuestreo en banda base: fs / BW
 LORA_FS_HZ = LORA_BW_HZ * LORA_OS             # banda base: 50 kS/s
 LORA_MUESTRAS_SIMBOLO = LORA_M * LORA_OS      # 256 muestras complejas por símbolo
+LORA_ZP = 8                                   # zero padding de la FFT del dechirp. Provisorio:
+                                              # 256 * 8 = 2048 puntos supera la cota de 512 del
+                                              # presupuesto (sección 6.7); lo decide #18 / #19
 
 # ---- Trama (igual que en el trabajo previo) ----
 LORA_PREAMBULO_UPCHIRPS = 8
