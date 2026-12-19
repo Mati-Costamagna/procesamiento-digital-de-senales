@@ -94,20 +94,32 @@ def test_las_curvas_del_fde_se_dibujan_por_estimador_omitiendo_los_ceros(tmp_pat
     assert "ser_fde" in figuras.FIGURAS
 
 
-def test_las_curvas_del_fde_sin_prefijo_se_dibujan_omitiendo_los_ceros(tmp_path):
+def test_las_curvas_del_fde_sin_prefijo_llevan_la_diferencia_relativa_a_la_variante_a(tmp_path):
     import simulacion_fde_sin_cp as ss
 
-    datos = {"snr": [-8.0, -6.0, -4.0], "tramas": 10, "simbolos_por_trama": 32}
+    datos = {"snr": [-10.0, -8.0, -6.0], "tramas": 10, "simbolos_por_trama": 32}
     for canal in ss.CANALES_SIM:
         for receptor in ss.RECEPTORES:
             datos[f"{canal}_{receptor}"] = [0.1, 0.01, 0.0]
+            datos[f"{canal}_{receptor}_errores"] = [100, 60, 3]
+        for receptor in ("bloque", "cancelacion_restauracion", "overlap_save"):
+            datos.setdefault("pares", {})[f"{canal}|{receptor}|cp"] = [[10, 4.0], [-6, 3.0], [1, 1.0]]
     destino = tmp_path / "ser_fde_sin_cp.pdf"
 
     figura = figuras.ser_fde_sin_cp(destino, datos)
 
     assert destino.stat().st_size > 0
-    assert [ax.get_title() for ax in figura.axes] == [f"Canal C{i}" for i in (1, 2, 3, 4)]
-    for ax in figura.axes:
+    assert len(figura.axes) == 8
+    assert [ax.get_title() for ax in figura.axes[:4]] == [f"Canal C{i}" for i in (1, 2, 3, 4)]
+    for ax in figura.axes[:4]:
         for linea in ax.get_lines():
             assert np.all(np.asarray(linea.get_ydata()) > 0)
+    for ax in figura.axes[4:]:
+        con_datos = [l for l in ax.get_lines() if len(l.get_xdata()) == 2 and np.all(np.asarray(l.get_ydata()) == 0)]
+        assert con_datos                                           # la recta en 0
+        curvas = [l for l in ax.get_lines() if len(l.get_xdata()) == 2 and np.any(np.asarray(l.get_ydata()) != 0)]
+        assert len(curvas) == 3                                    # b0, b1r, b2 en los 2 SNR con >= 50 errores de (a)
+        assert list(curvas[0].get_xdata()) == [-10.0, -8.0]
+        np.testing.assert_allclose(curvas[0].get_ydata(), [10.0, -10.0])        # 100 * dif / errores de (a)
+        assert len(ax.collections) == 3                            # bandas de ±2 errores estándar
     assert "ser_fde_sin_cp" in figuras.FIGURAS

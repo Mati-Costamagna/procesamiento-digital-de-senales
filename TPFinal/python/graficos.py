@@ -181,36 +181,55 @@ def perfiles_mse(ax, perfil, mus, retardo=config.EQ_DELTA, titulo=None):
         ax.set_title(titulo)
 
 
-def curvas_ser_fde_sin_cp(ejes, datos, canales=("C1", "C2", "C3", "C4")):
-    """SER vs SNR del FDE sin prefijo (variante (b)) contra la variante (a) y el NLMS: un panel por canal.
+def curvas_ser_fde_sin_cp(ejes, datos, canales=("C1", "C2", "C3", "C4"), minimo_errores=50):
+    """FDE sin prefijo (variante (b)) contra la variante (a) y el NLMS: `ejes` es (2, canales).
 
-    Omite los puntos sin errores. b0 es el bloque sin tratar la ISI; b1r, la cancelación con restauración;
-    b2, el FIR por overlap-save; la línea punteada es la MMSE por bloque con el canal conocido.
+    Fila 1: SER vs SNR (sin los puntos sin errores). La variante (a) usa el estilo de FDE-MMSE de
+    `curvas_ser_fde`; b0 es el bloque sin tratar la ISI, b1r la cancelación con restauración y b2 el FIR
+    por overlap-save. Fila 2: 100·(errores − errores de (a)) / errores de (a) con bandas de ±2 errores
+    estándar de la diferencia apareada (`pares`), sólo donde (a) tiene al menos `minimo_errores`; el eje
+    se recorta a ±40 %.
     """
     snr = np.asarray(datos["snr"])
     limite = 1 / (datos["tramas"] * datos["simbolos_por_trama"])
+    b0 = dict(color="#8a6d1d", linestyle="--", linewidth=1.5, marker="^", markersize=4)
+    b1r = dict(color="#7b3fb5", linestyle="-", linewidth=1.5, marker="o", markersize=4)
+    b2 = dict(color="#00a0c6", linestyle="-.", linewidth=1.5, marker="P", markersize=4)
     series = (("AWGN_sin", "AWGN (canal plano)", dict(color=GRIS_REFERENCIA, linewidth=1.4)),
               ("{c}_bloque_genie", "MMSE con H conocido", dict(color="#555555", linestyle=":", linewidth=1.6)),
-              ("{c}_sin", "Sin ecualizar", dict(color=SERIES[1]["color"], linestyle="--", linewidth=1.2)),
-              ("{c}_nlms", "NLMS", dict(color=SERIES[0]["color"], linewidth=1.4, marker="s", markersize=3)),
-              ("{c}_cp", "FDE (a): con prefijo, N_cp = 8", dict(color="#b0436e", linestyle="-.", linewidth=1.4,
-                                                              marker="v", markersize=3)),
-              ("{c}_bloque", "FDE (b0): sin prefijo, sin tratar la ISI", dict(color="#8a6d1d", linestyle="--",
-                                                                               linewidth=1.2)),
-              ("{c}_cancelacion_restauracion", "FDE (b1r): cancelación + restauración",
-               dict(color=SERIES[2]["color"], linewidth=1.4, marker="o", markersize=3)),
-              ("{c}_overlap_save", "FDE (b2): FIR por overlap-save",
-               dict(color="#17a97b", linestyle="-", linewidth=2.2, marker="D", markersize=3)))
-    for ax, canal in zip(ejes, canales):
+              ("{c}_sin", "Sin ecualizar", dict(color=SERIES[1]["color"], linestyle="--", linewidth=1.4,
+                                                marker="o", markersize=3)),
+              ("{c}_nlms", "NLMS", dict(color=SERIES[0]["color"], linestyle="-", linewidth=1.4, marker="s",
+                                        markersize=3)),
+              ("{c}_cp", "FDE-MMSE (a): con prefijo, N_cp = 8", dict(color=SERIES[2]["color"], linestyle="-",
+                                                                   linewidth=2.2, marker="D", markersize=3)),
+              ("{c}_bloque", "(b0): sin prefijo, sin tratar la ISI", b0),
+              ("{c}_cancelacion_restauracion", "(b1r): cancelación + restauración", b1r),
+              ("{c}_overlap_save", "(b2): FIR por overlap-save", b2))
+    relativas = (("bloque", "b0", b0), ("cancelacion_restauracion", "b1r", b1r), ("overlap_save", "b2", b2))
+    for ax, canal in zip(ejes[0], canales):
         for clave, etiqueta, estilo in series:
             serie = np.asarray(datos[clave.format(c=canal)], dtype=float)
             ax.plot(snr[serie > 0], serie[serie > 0], label=etiqueta, **estilo)
         ax.axhline(limite, color=GRIS_REFERENCIA, linestyle=":", linewidth=0.8)
         ax.set_yscale("log")
         ax.set_ylim(1e-5, 1)
-        ax.set_xlim(snr.min() - 0.5, snr.max() + 0.5)
         ax.set_title(f"Canal {canal}")
+    for ax, canal in zip(ejes[1], canales):
+        base = np.asarray(datos[f"{canal}_cp_errores"], dtype=float)
+        suficiente = base >= minimo_errores
+        ax.axhline(0, color="#555555", linewidth=1.0)
+        for receptor, _, estilo in relativas:
+            dif, error = np.asarray(datos["pares"][f"{canal}|{receptor}|cp"], dtype=float).T
+            pct, banda = 100 * dif[suficiente] / base[suficiente], 200 * error[suficiente] / base[suficiente]
+            ax.plot(snr[suficiente], pct, **estilo)
+            ax.fill_between(snr[suficiente], pct - banda, pct + banda, color=estilo["color"], alpha=0.15,
+                            linewidth=0)
         ax.set_xlabel("SNR [dB]")
-    ejes[0].set_ylabel("SER")
-    ejes[0].figure.legend(*ejes[0].get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(0.5, 1.0),
-                          ncol=3, frameon=False)
+        ax.set_ylim(-40, 40)                                       # b2 en C4 (hasta +600 %) sale del cuadro
+    for ax in ejes.ravel():
+        ax.set_xlim(snr.min() - 0.5, snr.max() + 0.5)
+    ejes[0][0].set_ylabel("SER")
+    ejes[1][0].set_ylabel("Errores respecto de (a) [%]\n(banda: ±2 e.e.)")
+    ejes[0][0].figure.legend(*ejes[0][0].get_legend_handles_labels(), loc="lower center",
+                             bbox_to_anchor=(0.5, 1.0), ncol=3, frameon=False)

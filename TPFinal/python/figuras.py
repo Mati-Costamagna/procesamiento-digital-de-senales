@@ -79,8 +79,8 @@ def ser_fde_sin_cp(destino=CARPETA / "ser_fde_sin_cp.pdf", datos=None):
     if datos is None:
         datos = json.loads((CARPETA / "ser_fde_sin_cp.json").read_text(encoding="utf-8"))
     with matplotlib.rc_context(ESTILO):
-        figura = Figure(figsize=(7.2, 2.9))
-        curvas_ser_fde_sin_cp(figura.subplots(1, 4, sharey=True), datos)
+        figura = Figure(figsize=(7.2, 5.2))
+        curvas_ser_fde_sin_cp(figura.subplots(2, 4, sharex=True, sharey="row"), datos)
         figura.savefig(destino)
     return figura
 
