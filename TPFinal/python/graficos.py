@@ -126,6 +126,46 @@ def curvas_ser(axes, datos, canales=("C1", "C2", "C3")):
                           bbox_to_anchor=(0.5, 1.0), ncol=3, frameon=False)
 
 
+def curvas_ser_fde(ejes, datos, canales=("C1", "C2", "C3")):
+    """SER vs SNR del FDE: una fila por estimador de Ĥ (por bin, Ec. 14; con L coeficientes), una columna por canal.
+
+    En cada panel, el canal plano, sin ecualizar, el NLMS, FDE-ZF, FDE-MMSE y la
+    MMSE con el canal conocido (la cota). Omite los puntos sin errores.
+    """
+    snr = np.asarray(datos["snr"])
+    limite = 1 / (datos["tramas"] * datos["simbolos_por_trama"])
+    filas = (("", "Ĥ por bin (Ec. 14)"), ("_l", f"Ĥ con L = {datos['n_cp'] + 1} coeficientes"))
+
+    def con_errores(serie):
+        serie = np.asarray(serie, dtype=float)
+        return snr[serie > 0], serie[serie > 0]
+
+    for fila, (sufijo, estimador) in zip(ejes, filas):
+        for ax, canal in zip(fila, canales):
+            ax.plot(*con_errores(datos["AWGN_sin"]), color=GRIS_REFERENCIA, linewidth=1.4, label="AWGN (canal plano)")
+            ax.plot(*con_errores(datos[f"{canal}_mmse_genie"]), color="#555555", linestyle=":", linewidth=1.6,
+                    label="MMSE con H conocido")
+            ax.plot(*con_errores(datos[f"{canal}_sin"]), color=SERIES[1]["color"], linestyle="--", linewidth=1.4,
+                    marker="o", markersize=3, label="Sin ecualizar")
+            ax.plot(*con_errores(datos[f"{canal}_nlms"]), color=SERIES[0]["color"], linestyle="-", linewidth=1.4,
+                    marker="s", markersize=3, label="NLMS")
+            ax.plot(*con_errores(datos[f"{canal}_zf{sufijo}"]), color="#b0436e", linestyle="-.", linewidth=1.4,
+                    marker="v", markersize=3, label="FDE-ZF")
+            ax.plot(*con_errores(datos[f"{canal}_mmse{sufijo}"]), color=SERIES[2]["color"], linestyle="-",
+                    linewidth=2.2, marker="D", markersize=3, label="FDE-MMSE")
+            ax.axhline(limite, color=GRIS_REFERENCIA, linestyle=":", linewidth=0.8)
+            ax.set_yscale("log")
+            ax.set_ylim(1e-5, 1)
+            ax.set_xlim(snr.min() - 0.5, snr.max() + 0.5)
+        fila[0].set_ylabel(f"{estimador}\nSER")
+    for ax, canal in zip(ejes[0], canales):
+        ax.set_title(f"Canal {canal}")
+    for ax in ejes[-1]:
+        ax.set_xlabel("SNR [dB]")
+    ejes[0][0].figure.legend(*ejes[0][0].get_legend_handles_labels(), loc="lower center",
+                             bbox_to_anchor=(0.5, 1.0), ncol=3, frameon=False)
+
+
 def perfiles_mse(ax, perfil, mus, retardo=config.EQ_DELTA, titulo=None):
     """MSE en régimen dentro del upchirp para varios μ̃ del NLMS y para el filtro fijo de Wiener."""
     largo = perfil.perfiles["wiener"].size

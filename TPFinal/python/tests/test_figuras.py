@@ -72,3 +72,23 @@ def test_los_perfiles_de_mse_en_el_simbolo_se_guardan(tmp_path):
 
 def test_el_registro_tiene_todas_las_figuras_de_la_seccion_7():
     assert {"resp_canales", "aprendizaje_nlms", "hw_c3", "ser_snr", "picos_mse"} <= set(figuras.FIGURAS)
+
+
+def test_las_curvas_del_fde_se_dibujan_por_estimador_omitiendo_los_ceros(tmp_path):
+    import simulacion_fde as sf
+
+    datos = {"snr": [-8.0, -6.0, -4.0], "tramas": 10, "simbolos_por_trama": 32, "n_cp": 8}
+    for canal in sf.CANALES_SIM:
+        for receptor in sf.RECEPTORES:
+            datos[f"{canal}_{receptor}"] = [0.1, 0.01, 0.0]
+    destino = tmp_path / "ser_fde.pdf"
+
+    figura = figuras.ser_fde(destino, datos)
+
+    assert destino.stat().st_size > 0
+    assert len(figura.axes) == 6                                   # fila 1: Ĥ por bin; fila 2: L coeficientes
+    assert [ax.get_title() for ax in figura.axes[:3]] == ["Canal C1", "Canal C2", "Canal C3"]
+    for ax in figura.axes:
+        for linea in ax.get_lines():
+            assert np.all(np.asarray(linea.get_ydata()) > 0)
+    assert "ser_fde" in figuras.FIGURAS

@@ -4,8 +4,9 @@
     python figuras.py resp_canales     # una sola
 
 Reemplaza al script de la sección 7 del anteproyecto, que se perdió: cada
-issue agrega acá las figuras de su bloque (#7: canales; #8: NLMS y SER).
-`ser_snr` dibuja ser.json: primero hay que correr `python simulacion.py`.
+issue agrega acá las figuras de su bloque (#7: canales; #8: NLMS y SER; #9: FDE).
+`ser_snr` dibuja ser.json y `ser_fde`, ser_fde.json: primero hay que correr
+`python simulacion.py` y `python simulacion_fde.py`.
 """
 import json
 import sys
@@ -16,7 +17,8 @@ from matplotlib.figure import Figure
 
 import simulacion
 from channels import CANALES
-from graficos import ESTILO, curvas_de_aprendizaje, curvas_ser, perfiles_mse, respuesta_de_canales, respuesta_ecualizada
+from graficos import (ESTILO, curvas_de_aprendizaje, curvas_ser, curvas_ser_fde, perfiles_mse, respuesta_de_canales,
+                      respuesta_ecualizada)
 
 CARPETA = simulacion.CARPETA
 
@@ -61,6 +63,17 @@ def ser_snr(destino=CARPETA / "ser_snr.pdf", datos=None):
     return figura
 
 
+def ser_fde(destino=CARPETA / "ser_fde.pdf", datos=None):
+    """SER vs SNR del FDE (ZF y MMSE) para C1-C3, a partir de ser_fde.json (lo escribe simulacion_fde.py)."""
+    if datos is None:
+        datos = json.loads((CARPETA / "ser_fde.json").read_text(encoding="utf-8"))
+    with matplotlib.rc_context(ESTILO):
+        figura = Figure(figsize=(7.2, 5.0))
+        curvas_ser_fde(figura.subplots(2, 3, sharex=True, sharey=True), datos)
+        figura.savefig(destino)
+    return figura
+
+
 def picos_mse(destino=CARPETA / "picos_mse.pdf", realizaciones=100, mus=(0.01, 0.05, 0.2)):
     """Perfil del MSE dentro del upchirp (C1 y C2 a 10 dB): el pico del salto lo tiene también Wiener."""
     with matplotlib.rc_context(ESTILO):
@@ -82,6 +95,7 @@ FIGURAS = {
     "hw_c3": hw_c3,
     "ser_snr": ser_snr,
     "picos_mse": picos_mse,
+    "ser_fde": ser_fde,
 }
 
 

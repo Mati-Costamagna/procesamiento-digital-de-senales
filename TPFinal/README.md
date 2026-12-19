@@ -72,6 +72,17 @@ python simulacion.py --estudio   # estudio de μ̃: perfiles de MSE y SER a −6
 
 `pytest` comprueba que `ser_resultados.tex` sale del `ser.json` del repositorio y que este es compatible estadísticamente con el del anteproyecto. El ecualizador está en `python/equalizer.py` (LMS y NLMS complejos, Wiener, teoría y el criterio para desactivarlo por SNR).
 
+### Ecualizador en frecuencia (FDE)
+
+`python/fde.py` estima el canal con el preámbulo (LS por bin, Ec. 14, o LS de los L = N_cp + 1 coeficientes del canal) y ecualiza con ZF o MMSE; el payload lleva un prefijo cíclico de `FDE_N_CP` muestras por símbolo. `simulacion_fde.py` compara, sobre las mismas tramas, sin ecualizar, el NLMS, ZF y MMSE con cada estimador y la cota con el canal conocido (#9):
+
+```
+cd TPFinal/python
+python simulacion_fde.py             # ≈ 12 min: ser_fde.json
+python figuras.py ser_fde            # ser_fde.pdf
+python simulacion_fde.py --estudio   # calidad de la estimación y efecto del prefijo, por consola
+```
+
 ## Importar y compilar en MCUXpresso
 
 1. *File → Import → Existing Projects into Workspace* y elegir la carpeta `TPFinal/`. Importar los tres proyectos **sin** marcar *Copy projects into workspace*, porque la carpeta enlazada se resuelve de forma relativa a `TPFinal/`.
