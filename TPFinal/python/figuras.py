@@ -5,21 +5,24 @@
 
 Reemplaza al script de la sección 7 del anteproyecto, que se perdió: cada
 issue agrega acá las figuras de su bloque (#7: canales; #8: NLMS y SER).
+`ser_snr` dibuja ser.json: primero hay que correr `python simulacion.py`.
 """
+import json
 import sys
 from pathlib import Path
 
 import matplotlib
 from matplotlib.figure import Figure
 
+import simulacion
 from channels import CANALES
-from graficos import ESTILO, respuesta_de_canales
+from graficos import ESTILO, curvas_de_aprendizaje, curvas_ser, perfiles_mse, respuesta_de_canales, respuesta_ecualizada
 
-CARPETA = Path(__file__).resolve().parents[2] / "documentacion" / "TPFinal" / "figuras"
+CARPETA = simulacion.CARPETA
 
 
 def respuesta_canales(destino=CARPETA / "resp_canales.pdf"):
-    """Figura 7 del anteproyecto: |H(f)| de C1-C3 en banda base."""
+    """fig:canales del anteproyecto: |H(f)| de C1-C3 en banda base."""
     with matplotlib.rc_context(ESTILO):
         figura = Figure(figsize=(6.4, 3.0))
         respuesta_de_canales(figura.subplots(), CANALES)
@@ -27,12 +30,65 @@ def respuesta_canales(destino=CARPETA / "resp_canales.pdf"):
     return destino
 
 
-FIGURAS = {"resp_canales": respuesta_canales}
+def aprendizaje_nlms(destino=CARPETA / "aprendizaje_nlms.pdf", realizaciones=100):
+    """fig:aprendizaje: curvas de aprendizaje del NLMS durante el preámbulo, C1-C3 a 10 dB."""
+    curvas = simulacion.curvas_aprendizaje(realizaciones=realizaciones)
+    with matplotlib.rc_context(ESTILO):
+        figura = Figure(figsize=(6.4, 3.0))
+        curvas_de_aprendizaje(figura.subplots(), curvas)
+        figura.savefig(destino)
+    return destino
+
+
+def hw_c3(destino=CARPETA / "hw_c3.pdf"):
+    """fig:hw: C3, el NLMS entrenado a 10 dB y la respuesta conjunta |H·W|."""
+    f, h, w = simulacion.respuesta_conjunta("C3")
+    with matplotlib.rc_context(ESTILO):
+        figura = Figure(figsize=(6.4, 3.0))
+        respuesta_ecualizada(figura.subplots(), f, h, w)
+        figura.savefig(destino)
+    return destino
+
+
+def ser_snr(destino=CARPETA / "ser_snr.pdf", datos=None):
+    """fig:ser: SER vs SNR de C1-C3, a partir de ser.json (lo escribe simulacion.py)."""
+    if datos is None:
+        datos = json.loads((CARPETA / "ser.json").read_text(encoding="utf-8"))
+    with matplotlib.rc_context(ESTILO):
+        figura = Figure(figsize=(7.2, 2.7))
+        curvas_ser(figura.subplots(1, 3, sharey=True), datos)
+        figura.savefig(destino)
+    return figura
+
+
+def picos_mse(destino=CARPETA / "picos_mse.pdf", realizaciones=100, mus=(0.01, 0.05, 0.2)):
+    """Perfil del MSE dentro del upchirp (C1 y C2 a 10 dB): el pico del salto lo tiene también Wiener."""
+    with matplotlib.rc_context(ESTILO):
+        figura = Figure(figsize=(7.2, 2.9))
+        ejes = figura.subplots(1, 2, sharey=True)
+        for ax, canal in zip(ejes, ("C1", "C2")):
+            perfil = simulacion.perfil_mse_en_simbolo(canal, mus=mus, realizaciones=realizaciones)
+            perfiles_mse(ax, perfil, mus, titulo=f"Canal {canal}, SNR = 10 dB")
+        ejes[0].set_ylabel("MSE en régimen [dB]")
+        figura.legend(*ejes[0].get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(0.5, 1.0),
+                      ncol=3, frameon=False)
+        figura.savefig(destino)
+    return destino
+
+
+FIGURAS = {
+    "resp_canales": respuesta_canales,
+    "aprendizaje_nlms": aprendizaje_nlms,
+    "hw_c3": hw_c3,
+    "ser_snr": ser_snr,
+    "picos_mse": picos_mse,
+}
 
 
 def main(nombres):
     for nombre in nombres or FIGURAS:
-        print(FIGURAS[nombre]())
+        FIGURAS[nombre]()
+        print(CARPETA / f"{nombre}.pdf")
 
 
 if __name__ == "__main__":

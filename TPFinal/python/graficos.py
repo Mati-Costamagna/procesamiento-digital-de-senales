@@ -57,3 +57,85 @@ def espectrograma(ax, x, fs=config.LORA_FS_HZ, muestras_ventana=64, rango_db=40.
     ax.set_ylabel("Frecuencia [kHz]")
     ax.grid(False)
     ax.figure.colorbar(malla, ax=ax, label="dB")
+
+
+# ---- Ecualizador (sección 7, issue #8) ------------------------------------------------
+
+GRIS_REFERENCIA = "#9a9a9a"
+
+
+def _db(potencia):
+    return 10 * np.log10(np.maximum(potencia, 1e-12))
+
+
+def curvas_de_aprendizaje(ax, curvas, desde=config.EQ_DELTA, suavizado=16, muestras_simbolo=config.LORA_MUESTRAS_SIMBOLO):
+    """MSE en dB durante el preámbulo, en unidades de upchirp.
+
+    Se grafica desde n = Δ (antes, d[n] = 0 y no hay error) y con un promedio
+    móvil de `suavizado` muestras, que deja ver los picos sin el ruido residual
+    del promedio entre realizaciones.
+    """
+    for (nombre, mse), trazo in zip(curvas.items(), SERIES):
+        suave = np.convolve(mse, np.ones(suavizado) / suavizado, mode="same")
+        n = np.arange(desde + suavizado // 2, mse.size - suavizado // 2)
+        ax.plot(n / muestras_simbolo, _db(suave[n]), label=nombre, **trazo)
+    ax.set_xlim(0, mse.size / muestras_simbolo)
+    ax.set_xlabel("Tiempo [upchirps del preámbulo]")
+    ax.set_ylabel("MSE [dB]")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=len(curvas))
+
+
+def respuesta_ecualizada(ax, f, h, w, fs=config.LORA_FS_HZ, bw=config.LORA_BW_HZ, rango_db=(-25.0, 15.0)):
+    """|H|, |W| y la respuesta conjunta |H·W| en dB, con la banda útil sombreada."""
+    ax.axvspan(-bw / 2e3, bw / 2e3, color=GRIS_BANDA, linewidth=0)
+    for valores, nombre, trazo in ((h, "Canal |H|", {**SERIES[0], "linewidth": 1.8}),
+                                   (w, "Ecualizador |W|", SERIES[1]),
+                                   (h * w, "Conjunto |H·W|", {**SERIES[2], "linestyle": "-", "linewidth": 2.6})):
+        ax.plot(f / 1e3, 20 * np.log10(np.maximum(np.abs(valores), 1e-12)), label=nombre, **trazo)
+    ax.set_xlim(-fs / 2e3, fs / 2e3)
+    ax.set_ylim(*rango_db)
+    ax.set_yticks(np.arange(np.ceil(rango_db[0] / 10) * 10, rango_db[1] + 1, 10))
+    ax.set_xlabel("Frecuencia en banda base [kHz]")
+    ax.set_ylabel("Magnitud [dB]")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3)
+
+
+def curvas_ser(axes, datos, canales=("C1", "C2", "C3")):
+    """SER vs SNR por canal: plano (referencia), sin ecualizar y con NLMS. Omite los puntos sin errores."""
+    snr = np.asarray(datos["snr"])
+    limite = 1 / (datos["tramas"] * datos["simbolos_por_trama"])
+
+    def con_errores(serie):
+        serie = np.asarray(serie, dtype=float)
+        return snr[serie > 0], serie[serie > 0]
+
+    for ax, canal in zip(axes, canales):
+        ax.plot(*con_errores(datos["AWGN"]), color=GRIS_REFERENCIA, linewidth=1.4, label="AWGN (canal plano)")
+        ax.plot(*con_errores(datos[f"{canal}_sin"]), color=SERIES[1]["color"], linestyle="--", linewidth=1.6,
+                marker="o", markersize=4, label="Sin ecualizar")
+        ax.plot(*con_errores(datos[f"{canal}_eq"]), color=SERIES[0]["color"], linestyle="-", linewidth=1.8,
+                marker="s", markersize=4, label="NLMS (preámbulo)")
+        ax.axhline(limite, color=GRIS_REFERENCIA, linestyle=":", linewidth=0.8)
+        ax.set_yscale("log")
+        ax.set_ylim(1e-5, 1)
+        ax.set_xlim(snr.min() - 0.5, snr.max() + 0.5)
+        ax.set_title(f"Canal {canal}")
+        ax.set_xlabel("SNR [dB]")
+    axes[0].set_ylabel("SER")
+    axes[0].figure.legend(*axes[0].get_legend_handles_labels(), loc="lower center",
+                          bbox_to_anchor=(0.5, 1.0), ncol=3, frameon=False)
+
+
+def perfiles_mse(ax, perfil, mus, retardo=config.EQ_DELTA, titulo=None):
+    """MSE en régimen dentro del upchirp para varios μ̃ del NLMS y para el filtro fijo de Wiener."""
+    largo = perfil.perfiles["wiener"].size
+    n = np.arange(largo)
+    ax.plot(n, _db(perfil.perfiles["wiener"]), color=GRIS_REFERENCIA, linewidth=2.6, label="Wiener (fijo)")
+    for mu, trazo in zip(mus, SERIES):
+        ax.plot(n, _db(perfil.perfiles[mu]), label=f"NLMS μ̃ = {mu:g}".replace(".", ","),
+                **{**trazo, "linewidth": 1.4})
+    ax.axvline(retardo, color="#555555", linestyle=":", linewidth=1.2, label="salto de d[n]: +BW/2 → −BW/2")
+    ax.set_xlim(0, largo)
+    ax.set_xlabel("Muestra dentro del upchirp")
+    if titulo:
+        ax.set_title(titulo)

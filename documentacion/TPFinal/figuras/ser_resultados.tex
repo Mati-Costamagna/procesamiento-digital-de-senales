@@ -1,4 +1,5 @@
-% Generado a partir de figuras/ser.json (32 000 simbolos por punto)
+% Generado por TPFinal/python/simulacion.py a partir de figuras/ser.json (32000 simbolos por punto).
+% No editar a mano: regenerar con  cd TPFinal/python && python simulacion.py
 \begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{figuras/ser_snr.pdf}
@@ -20,10 +21,10 @@ puntos sin errores.}
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}
 \textbf{Canal} & \textbf{Sin ecualizar} & \textbf{NLMS} & \textbf{Sin ecualizar} & \textbf{NLMS}\\
 \midrule
-AWGN (referencia) & \num{2.5e-4} & -- & \num{<3e-5} & --\\
-C1 & \num{1.9e-2} & \num{3.0e-3} & \num{7.9e-3} & \num{4.4e-4}\\
-C2 & \num{8.9e-2} & \num{1.8e-3} & \num{5.9e-2} & \num{1.9e-4}\\
-C3 & \num{2.2e-2} & \num{2.8e-3} & \num{9.4e-3} & \num{7.2e-4}\\
+AWGN (referencia) & \num{1.3e-4} & -- & \num{<3e-5} & --\\
+C1 & \num{1.5e-2} & \num{3.3e-3} & \num{5.8e-3} & \num{5.0e-4}\\
+C2 & \num{8.9e-2} & \num{2.7e-3} & \num{6.0e-2} & \num{2.2e-4}\\
+C3 & \num{1.7e-2} & \num{2.0e-3} & \num{8.2e-3} & \num{4.1e-4}\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -35,10 +36,10 @@ principal de la simulación:
         mucho más lenta que la del canal plano. En C2, cuyo nulo cae dentro de
         la banda, la SER sigue por encima de $10^{-2}$ aun a
         \qty{-4}{\decibel}.
-  \item \textbf{Con el NLMS}, a \qty{-6}{\decibel} la SER baja entre 13 y 300
+  \item \textbf{Con el NLMS}, a \qty{-6}{\decibel} la SER baja entre 12 y 270
         veces según el canal, y las curvas quedan aproximadamente a
-        \qty{1}{\decibel} de la del canal plano. El mayor beneficio se da en C2,
-        justamente el canal más severo.
+        \qty{1}{\decibel} de la del canal plano.
+        El mayor beneficio se da en C2, justamente el canal más severo.
   \item \textbf{A SNR muy baja} ($\le\qty{-11}{\decibel}$) el ecualizador no
         aporta e incluso empeora levemente el resultado en C1 y C3: con tan
         poca SNR el entrenamiento sobre 2048 muestras produce coeficientes

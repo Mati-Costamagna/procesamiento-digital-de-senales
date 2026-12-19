@@ -59,6 +59,19 @@ python gen_test_vectors.py
 
 Cada header comprueba con `#error` que `lora_params.h` no cambió desde que se generó, y `pytest` falla si los headers del repositorio no coinciden con los que produce el generador. Los complejos van intercalados (re, im), como en CMSIS-DSP, y los `float` se comparan con error relativo menor que `TV_TOL_F32` (1e-5).
 
+### Resultados de simulación del anteproyecto (sección 7)
+
+`python/simulacion.py` reescribe el script de la sección 7, que se había perdido (#8): la SER de C1–C3 con y sin el NLMS entrenado con el preámbulo. Escribe `ser.json` y `ser_resultados.tex` en `documentacion/TPFinal/figuras/`, y `figuras.py` dibuja las figuras a partir de ellos:
+
+```
+cd TPFinal/python
+python simulacion.py             # ≈ 3 min: ser.json y ser_resultados.tex
+python figuras.py                # resp_canales, aprendizaje_nlms, hw_c3, ser_snr y picos_mse
+python simulacion.py --estudio   # estudio de μ̃: perfiles de MSE y SER a −6 dB, por consola
+```
+
+`pytest` comprueba que `ser_resultados.tex` sale del `ser.json` del repositorio y que este es compatible estadísticamente con el del anteproyecto. El ecualizador está en `python/equalizer.py` (LMS y NLMS complejos, Wiener, teoría y el criterio para desactivarlo por SNR).
+
 ## Importar y compilar en MCUXpresso
 
 1. *File → Import → Existing Projects into Workspace* y elegir la carpeta `TPFinal/`. Importar los tres proyectos **sin** marcar *Copy projects into workspace*, porque la carpeta enlazada se resuelve de forma relativa a `TPFinal/`.
