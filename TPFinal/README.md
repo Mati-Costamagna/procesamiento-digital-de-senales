@@ -155,7 +155,7 @@ Abrir una terminal serie en el VCOM de la placa (115200 8N1) y resetear:
 #TPFinal core1: UART lista (115200 8N1)
 
 #TPFinal TX core0: listo
-#CFG,placa=TX,SF=7,M=128,BW=25000,OS=2,fs=50000,fs_conv=400000,fIF=100000,L=16,mu=0.050
+#CFG,placa=TX,SF=7,M=128,BW=25000,OS=2,fs=50000,fs_conv=400000,fIF=100000,L=16,mu=0.020
 # ? ayuda y configuracion | P ping
 ```
 
