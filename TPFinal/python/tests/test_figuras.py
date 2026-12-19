@@ -92,3 +92,22 @@ def test_las_curvas_del_fde_se_dibujan_por_estimador_omitiendo_los_ceros(tmp_pat
         for linea in ax.get_lines():
             assert np.all(np.asarray(linea.get_ydata()) > 0)
     assert "ser_fde" in figuras.FIGURAS
+
+
+def test_las_curvas_del_fde_sin_prefijo_se_dibujan_omitiendo_los_ceros(tmp_path):
+    import simulacion_fde_sin_cp as ss
+
+    datos = {"snr": [-8.0, -6.0, -4.0], "tramas": 10, "simbolos_por_trama": 32}
+    for canal in ss.CANALES_SIM:
+        for receptor in ss.RECEPTORES:
+            datos[f"{canal}_{receptor}"] = [0.1, 0.01, 0.0]
+    destino = tmp_path / "ser_fde_sin_cp.pdf"
+
+    figura = figuras.ser_fde_sin_cp(destino, datos)
+
+    assert destino.stat().st_size > 0
+    assert [ax.get_title() for ax in figura.axes] == [f"Canal C{i}" for i in (1, 2, 3, 4)]
+    for ax in figura.axes:
+        for linea in ax.get_lines():
+            assert np.all(np.asarray(linea.get_ydata()) > 0)
+    assert "ser_fde_sin_cp" in figuras.FIGURAS

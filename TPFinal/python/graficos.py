@@ -179,3 +179,38 @@ def perfiles_mse(ax, perfil, mus, retardo=config.EQ_DELTA, titulo=None):
     ax.set_xlabel("Muestra dentro del upchirp")
     if titulo:
         ax.set_title(titulo)
+
+
+def curvas_ser_fde_sin_cp(ejes, datos, canales=("C1", "C2", "C3", "C4")):
+    """SER vs SNR del FDE sin prefijo (variante (b)) contra la variante (a) y el NLMS: un panel por canal.
+
+    Omite los puntos sin errores. b0 es el bloque sin tratar la ISI; b1r, la cancelación con restauración;
+    b2, el FIR por overlap-save; la línea punteada es la MMSE por bloque con el canal conocido.
+    """
+    snr = np.asarray(datos["snr"])
+    limite = 1 / (datos["tramas"] * datos["simbolos_por_trama"])
+    series = (("AWGN_sin", "AWGN (canal plano)", dict(color=GRIS_REFERENCIA, linewidth=1.4)),
+              ("{c}_bloque_genie", "MMSE con H conocido", dict(color="#555555", linestyle=":", linewidth=1.6)),
+              ("{c}_sin", "Sin ecualizar", dict(color=SERIES[1]["color"], linestyle="--", linewidth=1.2)),
+              ("{c}_nlms", "NLMS", dict(color=SERIES[0]["color"], linewidth=1.4, marker="s", markersize=3)),
+              ("{c}_cp", "FDE (a): con prefijo, N_cp = 8", dict(color="#b0436e", linestyle="-.", linewidth=1.4,
+                                                              marker="v", markersize=3)),
+              ("{c}_bloque", "FDE (b0): sin prefijo, sin tratar la ISI", dict(color="#8a6d1d", linestyle="--",
+                                                                               linewidth=1.2)),
+              ("{c}_cancelacion_restauracion", "FDE (b1r): cancelación + restauración",
+               dict(color=SERIES[2]["color"], linewidth=1.4, marker="o", markersize=3)),
+              ("{c}_overlap_save", "FDE (b2): FIR por overlap-save",
+               dict(color="#17a97b", linestyle="-", linewidth=2.2, marker="D", markersize=3)))
+    for ax, canal in zip(ejes, canales):
+        for clave, etiqueta, estilo in series:
+            serie = np.asarray(datos[clave.format(c=canal)], dtype=float)
+            ax.plot(snr[serie > 0], serie[serie > 0], label=etiqueta, **estilo)
+        ax.axhline(limite, color=GRIS_REFERENCIA, linestyle=":", linewidth=0.8)
+        ax.set_yscale("log")
+        ax.set_ylim(1e-5, 1)
+        ax.set_xlim(snr.min() - 0.5, snr.max() + 0.5)
+        ax.set_title(f"Canal {canal}")
+        ax.set_xlabel("SNR [dB]")
+    ejes[0].set_ylabel("SER")
+    ejes[0].figure.legend(*ejes[0].get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(0.5, 1.0),
+                          ncol=3, frameon=False)

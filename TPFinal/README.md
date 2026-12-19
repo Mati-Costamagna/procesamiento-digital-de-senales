@@ -83,6 +83,20 @@ python figuras.py ser_fde            # ser_fde.pdf
 python simulacion_fde.py --estudio   # calidad de la estimación y efecto del prefijo, por consola
 ```
 
+#### FDE sin prefijo cíclico (variante (b))
+
+`python/fde_sin_cp.py` y `python/simulacion_fde_sin_cp.py` (#12) ecualizan el payload de la trama estándar, sin prefijo: ignorando la ISI (b0), cancelando la cola del símbolo anterior con las decisiones y ĥ (b1), restaurando además la cola propia (b1r) y con un FIR derivado de la MMSE aplicado por overlap-save (b2). Los comparan, sobre las mismas tramas y el mismo ruido, con la variante (a) de `N_cp = 8` y con el NLMS:
+
+```
+cd TPFinal/python
+python simulacion_fde_sin_cp.py --procesos 7   # ≈ 8 min con 7 procesos: ser_fde_sin_cp.json
+python figuras.py ser_fde_sin_cp               # ser_fde_sin_cp.pdf
+python simulacion_fde_sin_cp.py --tramas 50    # prueba rápida, no escribe nada
+python simulacion_fde_sin_cp.py --estudio      # eco largo, estimación de coeficientes y costo, por consola
+```
+
+La ISI cambia poco a la SNR de LoRa: ignorarla cuesta 0,5 a 8 % más de errores que con prefijo entre −12 y −10 dB (a lo sumo unos 0,10 dB, en C4), menos que los 0,13 dB de Eb/N0 y el 3 % de tasa del prefijo; la cancelación con restauración recupera 1 a 3 % de los errores a doble costo, y el FIR de 17 coeficientes falla en C4. **Recomendación para el port a C (#23), pendiente de confirmación:** portar b0, el FDE-MMSE con Ĥ de 9 coeficientes sobre la trama estándar. El detalle, con el costo por símbolo, está en el docstring de `fde_sin_cp.py`.
+
 ## Importar y compilar en MCUXpresso
 
 1. *File → Import → Existing Projects into Workspace* y elegir la carpeta `TPFinal/`. Importar los tres proyectos **sin** marcar *Copy projects into workspace*, porque la carpeta enlazada se resuelve de forma relativa a `TPFinal/`.

@@ -5,8 +5,8 @@
 
 Reemplaza al script de la sección 7 del anteproyecto, que se perdió: cada
 issue agrega acá las figuras de su bloque (#7: canales; #8: NLMS y SER; #9: FDE).
-`ser_snr` dibuja ser.json y `ser_fde`, ser_fde.json: primero hay que correr
-`python simulacion.py` y `python simulacion_fde.py`.
+`ser_snr` dibuja ser.json, `ser_fde`, ser_fde.json y `ser_fde_sin_cp`, ser_fde_sin_cp.json: primero hay
+que correr `python simulacion.py`, `python simulacion_fde.py` y `python simulacion_fde_sin_cp.py`.
 """
 import json
 import sys
@@ -17,8 +17,8 @@ from matplotlib.figure import Figure
 
 import simulacion
 from channels import CANALES
-from graficos import (ESTILO, curvas_de_aprendizaje, curvas_ser, curvas_ser_fde, perfiles_mse, respuesta_de_canales,
-                      respuesta_ecualizada)
+from graficos import (ESTILO, curvas_de_aprendizaje, curvas_ser, curvas_ser_fde, curvas_ser_fde_sin_cp, perfiles_mse,
+                      respuesta_de_canales, respuesta_ecualizada)
 
 CARPETA = simulacion.CARPETA
 
@@ -74,6 +74,17 @@ def ser_fde(destino=CARPETA / "ser_fde.pdf", datos=None):
     return figura
 
 
+def ser_fde_sin_cp(destino=CARPETA / "ser_fde_sin_cp.pdf", datos=None):
+    """SER vs SNR del FDE sin prefijo cíclico (#12) para C1-C4, a partir de ser_fde_sin_cp.json."""
+    if datos is None:
+        datos = json.loads((CARPETA / "ser_fde_sin_cp.json").read_text(encoding="utf-8"))
+    with matplotlib.rc_context(ESTILO):
+        figura = Figure(figsize=(7.2, 2.9))
+        curvas_ser_fde_sin_cp(figura.subplots(1, 4, sharey=True), datos)
+        figura.savefig(destino)
+    return figura
+
+
 def picos_mse(destino=CARPETA / "picos_mse.pdf", realizaciones=100, mus=(0.01, 0.05, 0.2)):
     """Perfil del MSE dentro del upchirp (C1 y C2 a 10 dB): el pico del salto lo tiene también Wiener."""
     with matplotlib.rc_context(ESTILO):
@@ -96,6 +107,7 @@ FIGURAS = {
     "ser_snr": ser_snr,
     "picos_mse": picos_mse,
     "ser_fde": ser_fde,
+    "ser_fde_sin_cp": ser_fde_sin_cp,
 }
 
 
