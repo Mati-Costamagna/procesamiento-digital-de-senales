@@ -68,9 +68,10 @@ cd TPFinal/python
 python simulacion.py             # ≈ 3 min: ser.json y ser_resultados.tex
 python figuras.py                # resp_canales, aprendizaje_nlms, hw_c3, ser_snr y picos_mse
 python simulacion.py --estudio   # estudio de μ̃: perfiles de MSE y SER a −6 dB, por consola
+python barrido_mu.py             # barrido de μ̃ y del umbral sobre las mismas tramas: barrido_mu.json
 ```
 
-`pytest` comprueba que `ser_resultados.tex` sale del `ser.json` del repositorio y que este es compatible estadísticamente con el del anteproyecto. El ecualizador está en `python/equalizer.py` (LMS y NLMS complejos, Wiener, teoría y el criterio para desactivarlo por SNR).
+`pytest` comprueba que `ser_resultados.tex` sale del `ser.json` del repositorio y que este es compatible estadísticamente con el del anteproyecto. El ecualizador está en `python/equalizer.py` (LMS y NLMS complejos, Wiener, teoría y el criterio para desactivarlo por SNR). `python/barrido_mu.py` repite las tramas y el ruido de `ser.json` con μ̃ = 0,01, 0,02 y 0,05 y con el paso por bloque, y compara el receptor que desactiva el ecualizador por SNR estimada para cada umbral: de ahí salen `EQ_MU = 0,02` y `EQ_SNR_MIN_DB = −20` dB, y `pytest` comprueba que `barrido_mu.json` las sigue sustentando.
 
 ### Ecualizador en frecuencia (FDE)
 
