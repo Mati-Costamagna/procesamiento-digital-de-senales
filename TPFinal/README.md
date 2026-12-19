@@ -97,6 +97,47 @@ python simulacion_fde_sin_cp.py --estudio      # eco largo, estimación de coefi
 
 La ISI cambia poco a la SNR de LoRa: ignorarla cuesta 0,5 a 8 % más de errores que con prefijo entre −12 y −10 dB (a lo sumo unos 0,10 dB, en C4), menos que los 0,13 dB de Eb/N0 y el 3 % de tasa del prefijo; la cancelación con restauración recupera 1 a 3 % de los errores a doble costo, y el FIR de 17 coeficientes falla en C4. **Recomendación para el port a C (#23), pendiente de confirmación:** portar b0, el FDE-MMSE con Ĥ de 9 coeficientes sobre la trama estándar. El detalle, con el costo por símbolo, está en el docstring de `fde_sin_cp.py`.
 
+### Estimación por dechirp e inicialización del NLMS (issue #10)
+
+`python/canal_dechirp.py` estima el canal con la DFT del dechirp del preámbulo (sección 3.6, α̂ₖ = R̃[−k] / (M·c₀[M−k])), calcula con Ĥ y σ̂² el inverso de Wiener de L = 16 coeficientes (retardo Δ = 8) y lo usa como `w0` del NLMS (`entrenar_con_preambulo(..., w0=...)`; por defecto sigue siendo ceros). `simulacion_dechirp.py` mide, con el mismo preámbulo, el error de Ĥ de cada estimador, el aprendizaje, |H·W| y la SER sobre las mismas tramas y el mismo ruido:
+
+```
+cd TPFinal/python
+python simulacion_dechirp.py              # ≈ 20 min: estimacion_dechirp.json y ser_dechirp.json (1500 tramas por punto)
+python figuras.py estimacion_dechirp aprendizaje_dechirp hw_dechirp ser_dechirp
+python simulacion_dechirp.py --tramas 50  # prueba rápida de la SER, no escribe nada
+python simulacion_dechirp.py --estudio    # μ̃ de la identificación de planta y C4 (ecos a chip entero y a medio chip)
+```
+
+Decisiones, con lo medido (error de Ĥ = error cuadrático medio en los 128 bins de la banda útil relativo a |H|², 300 realizaciones por punto):
+
+- **OS = 2.** La fórmula pide ecos a chip entero. Se diezma el preámbulo a T (pasabajos ideal + ↓2) y se estima el canal a T con los primeros 5 retardos (0 a 4 chips = 8 muestras, lo que cubre el prefijo del FDE). C1–C3 tienen los ecos a chip entero, y entonces el canal a T es ralo. Un eco a medio chip (C4 con `separacion=1`) se reparte como un sinc por todos los retardos: con 5 retardos queda un piso de ≈ −9 dB aun sin ruido (C4 de 5 trayectos, 60 canales, a −8 dB: error −14,4 dB con ecos a chip entero y −9,8 dB a medio chip, donde empata con la LS de 9 coeficientes, −9,8 dB; con los 128 retardos el error vuelve a ≈ 0 dB, el de la LS por bin, porque ya no hay reducción de ruido). Tomar sólo las muestras pares es exacto en C1–C3 sin ruido, pero cuesta 3 dB de ruido y no sirve con ecos a medio chip.
+- **Piso sin ruido.** −21 a −31 dB en C1–C3: el upchirp a OS = 2 no es de banda limitada. Está por debajo del error por ruido hasta ≈ −4 dB de SNR en C2.
+- **Error vs SNR** (dB; C1 / C2 / C3). A −8 dB: dechirp −14,6 / −14,1 / −14,4 (teoría −14,5), LS con 9 coeficientes −11,0 / −10,9 / −11,0, LMS −11,2 / −11,0 / −11,8, LS por bin 0,0 / −0,1 / 0,0. A −14 dB: dechirp −8,7 / −8,6 / −8,7, LS con 9 coeficientes −5,0, LMS −5,9 / −5,9 / −6,1, LS por bin +5,9 / +5,9 / +6,0. La ventaja de 3 a 4 dB sobre la LS de 9 coeficientes sale de usar la estructura de chips enteros (5 incógnitas en vez de 9) y el pasabajos ideal. La identificación de planta con LMS (μ̃ = 0,01, el mejor a −8 dB del barrido de `--estudio`) es 3 dB peor que el dechirp a SNR baja y se satura en −15,7 dB (desajuste), y es peor que la LS de 9 coeficientes desde −4 dB en C1 y C2.
+- **Inverso para la inicialización.** Wiener de 16 coeficientes y Δ = 8 para el modelo estacionario del preámbulo (R y p desde los espectros de potencia de Ĥ·X y σ̂²). Con el canal conocido llega al MSE del Wiener empírico (test).
+- **Aprendizaje** (200 realizaciones, μ̃ = 0,02; tiempo = primera ventana de un símbolo (256 muestras) con ≤ 10 % del MSE removible, media ± desvío entre 10 grupos). A 10 dB desde ceros 687 ± 7 / 685 ± 6 / 696 ± 5 muestras (C1 / C2 / C3, ≈ 2,7 símbolos); inicializado, 255 en los tres: ya está en régimen en la primera ventana (el piso de la medida). A −8 dB (el MSE removible es sólo 0,6 dB) desde ceros 922 ± 109 / 1038 ± 120 / 837 ± 110. El MSE del primer símbolo en C1 a 10 dB baja de −1,9 a −8,7 dB. Además, el MSE inicializado *sube* hacia el de régimen del NLMS (−8,1 dB): el NLMS converge a un LS ponderado, no a Wiener (#8), y adaptar aleja a w de la solución de Wiener.
+- **|H·W|.** En el centro de la banda (|f| < BW/4, mediana de 50 realizaciones, a 10 dB), pico a pico en C1: Wiener con el canal conocido 0,96 dB; w₀ con la estimación 1,07; NLMS desde ceros 2,05; NLMS inicializado 1,64. C3: 0,45 / 0,58 / 0,90 / 0,93. C2 tiene un nulo de 40 dB y su Wiener ya tiene 5,2 dB de rizado. Respecto de |H·W| del Wiener con el canal conocido (|f| < 0,9·BW/2) w₀ se desvía 0,13 / 0,54 / 0,15 dB rms (C1 / C2 / C3) y el NLMS inicializado 0,75 / 1,52 / 0,72. A −8 dB el Wiener no es plano (rizado 4,3 dB en C1: el mínimo error cuadrático atenúa lo que el canal atenúa) y w₀ lo sigue a 0,9 dB rms.
+- **SER** (1500 tramas × 32 símbolos = 48 000 símbolos por punto; errores, receptores sobre las mismas tramas; ΔSER es inicializado − sin ecualizar, en puntos porcentuales con su IC 95 % apareado por trama):
+
+| Canal | SNR | sin | NLMS desde ceros | NLMS inicializado | w₀ sin adaptar | ΔSER inicializado − sin |
+|---|---|---|---|---|---|---|
+| C1 | −12 | 16 642 | 14 940 | 14 536 | 12 010 | −4,39 ± 0,46 |
+| C1 | −11 | 10 758 | 8 063 | 7 846 | 6 317 | −6,07 ± 0,39 |
+| C1 | −10 | 6 070 | 3 518 | 3 394 | 2 567 | −5,58 ± 0,30 |
+| C2 | −12 | 25 014 | 15 567 | 15 279 | 13 182 | −20,28 ± 0,55 |
+| C2 | −11 | 19 127 | 8 718 | 8 491 | 7 038 | −22,16 ± 0,52 |
+| C2 | −10 | 13 824 | 3 941 | 3 832 | 3 043 | −20,82 ± 0,47 |
+| C3 | −12 | 17 176 | 15 060 | 14 728 | 12 203 | −5,10 ± 0,46 |
+| C3 | −11 | 11 379 | 8 203 | 7 975 | 6 328 | −7,09 ± 0,40 |
+| C3 | −10 | 6 593 | 3 451 | 3 329 | 2 582 | −6,80 ± 0,31 |
+| AWGN | −12 | 10 436 | 15 134 | 14 766 | 12 590 | +9,02 ± 0,38 |
+| AWGN | −11 | 5 426 | 8 405 | 8 139 | 6 765 | +5,65 ± 0,28 |
+| AWGN | −10 | 2 047 | 3 600 | 3 463 | 2 701 | +2,95 ± 0,19 |
+
+  En C1–C3 el NLMS inicializado es mejor que no ecualizar de −13 a −6 dB (IC 95 % siempre por debajo de 0), y a −14 dB queda empatado en C1 (0,00 ± 0,50) y C3 (−0,36 ± 0,50). Es mejor que el NLMS desde ceros en los 9 puntos de cada canal. En el canal plano (AWGN) el NLMS, inicializado o no, queda peor que no ecualizar en todo el rango (a −6 dB la diferencia es +0,01 pp; la conmutación por SNR no lo evita: la SNR no distingue canal plano de selectivo). El `w₀` sin adaptar tiene menos errores que el NLMS (desde ceros o inicializado) en todos los puntos y canales, porque adaptar lo aleja del Wiener (el NLMS converge a un LS ponderado); en AWGN sigue siendo peor que no ecualizar, pero por menos (+4,49 ± 0,28 pp a −12 dB).
+
+`pytest` comprueba, entre otras cosas, que Ĥ sin ruido recupera los ecos de C1–C3, que el error sigue a la teoría y que σ̂² no tiene sesgo, que el inverso alcanza el MSE de Wiener y respeta la convención ŷ = wᴴ·x, y que el NLMS inicializado converge antes. Las cifras de arriba salen de `estimacion_dechirp.json` y `ser_dechirp.json`.
+
 ## Importar y compilar en MCUXpresso
 
 1. *File → Import → Existing Projects into Workspace* y elegir la carpeta `TPFinal/`. Importar los tres proyectos **sin** marcar *Copy projects into workspace*, porque la carpeta enlazada se resuelve de forma relativa a `TPFinal/`.

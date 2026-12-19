@@ -233,3 +233,66 @@ def curvas_ser_fde_sin_cp(ejes, datos, canales=("C1", "C2", "C3", "C4"), minimo_
     ejes[1][0].set_ylabel("Errores respecto de (a) [%]\n(banda: ±2 e.e.)")
     ejes[0][0].figure.legend(*ejes[0][0].get_legend_handles_labels(), loc="lower center",
                              bbox_to_anchor=(0.5, 1.0), ncol=3, frameon=False)
+
+
+# ---- Estimación por dechirp e inicialización del NLMS (issue #10) --------------------------
+
+ESTIMADORES_DECHIRP = (
+    ("dechirp", "Dechirp (5 retardos)", {"color": "#2a6fd6", "linestyle": "-", "linewidth": 2.4, "marker": "o"}),
+    ("dechirp_pares", "Dechirp, sólo muestras pares", {"color": "#2a6fd6", "linestyle": ":", "linewidth": 1.4}),
+    ("ls_coef", "LS con 9 coeficientes (FDE)", {"color": "#17a97b", "linestyle": "-.", "linewidth": 1.8, "marker": "D"}),
+    ("ls_bin", "LS por bin (FDE)", {"color": "#b0436e", "linestyle": "--", "linewidth": 1.6, "marker": "v"}),
+    ("lms", "Identificación con LMS", {"color": "#ec6a35", "linestyle": "--", "linewidth": 1.6, "marker": "s"}),
+)
+
+
+def error_de_estimacion(ejes, datos, canales=("C1", "C2", "C3")):
+    """Error de Ĥ en la banda útil [dB, relativo a |H|²] vs SNR, un panel por canal, con la teoría del dechirp."""
+    snr = np.asarray(datos["snr"])
+    for ax, canal in zip(ejes, canales):
+        for clave, nombre, trazo in ESTIMADORES_DECHIRP:
+            ax.plot(snr, datos[canal][clave], label=nombre, markersize=3, **trazo)
+        ax.plot(snr, datos["teoria_dechirp"], color="#555555", linestyle=":", linewidth=1.0, label="Teoría del dechirp")
+        ax.set_title(f"Canal {canal}")
+        ax.set_xlabel("SNR [dB]")
+    ejes[0].set_ylabel("Error de Ĥ [dB]")
+    ejes[0].figure.legend(*ejes[0].get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(0.5, 1.0),
+                          ncol=3, frameon=False)
+
+
+def aprendizaje_inicializado(ejes, datos, canal="C1", muestras_simbolo=config.LORA_MUESTRAS_SIMBOLO):
+    """MSE del NLMS en el preámbulo (promedio de un símbolo) desde ceros y con w₀ por dechirp; un panel por SNR."""
+    for ax, (snr, por_snr) in zip(ejes, datos.items()):
+        curvas = por_snr[canal]["curva_db"]
+        n = (muestras_simbolo - 1 + por_snr["paso_muestras"] * np.arange(len(curvas["ceros"]))) / muestras_simbolo
+        ax.plot(n, curvas["ceros"], label="NLMS desde ceros", **SERIES[1])
+        ax.plot(n, curvas["ini"], label="NLMS con w₀ por dechirp", **SERIES[0])
+        ax.axhline(por_snr[canal]["regimen_db"], color=GRIS_REFERENCIA, linestyle=":", linewidth=1.0)
+        ax.set_title(f"Canal {canal}, SNR = {float(snr):g} dB")
+        ax.set_xlabel("Tiempo [upchirps del preámbulo]")
+    ejes[0].set_ylabel("MSE (ventana de un símbolo) [dB]")
+    ejes[0].figure.legend(*ejes[0].get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(0.5, 1.0),
+                          ncol=2, frameon=False)
+
+
+def curvas_ser_dechirp(ejes, datos, canales=("AWGN", "C1", "C2", "C3")):
+    """SER vs SNR: sin ecualizar, NLMS desde ceros, NLMS inicializado y w₀ sin adaptar, un panel por canal."""
+    snr = np.asarray(datos["snr"])
+    limite = 1 / (datos["tramas"] * datos["simbolos_por_trama"])
+    series = (("sin", "Sin ecualizar", {"color": SERIES[1]["color"], "linestyle": "--", "linewidth": 1.4, "marker": "o"}),
+              ("nlms0", "NLMS desde ceros", {"color": "#555555", "linestyle": "-", "linewidth": 1.4, "marker": "s"}),
+              ("nlms_ini", "NLMS inicializado", {**SERIES[0], "linewidth": 2.0, "marker": "D"}),
+              ("w0", "w₀ sin adaptar", {"color": SERIES[2]["color"], "linestyle": "-.", "linewidth": 1.6, "marker": "v"}))
+    for ax, canal in zip(ejes, canales):
+        for clave, nombre, trazo in series:
+            serie = np.asarray(datos[f"{canal}_{clave}"], dtype=float)
+            ax.plot(snr[serie > 0], serie[serie > 0], label=nombre, markersize=3, **trazo)
+        ax.axhline(limite, color=GRIS_REFERENCIA, linestyle=":", linewidth=0.8)
+        ax.set_yscale("log")
+        ax.set_ylim(1e-4, 1)
+        ax.set_xlim(snr.min() - 0.5, snr.max() + 0.5)
+        ax.set_title("AWGN (canal plano)" if canal == "AWGN" else f"Canal {canal}")
+        ax.set_xlabel("SNR [dB]")
+    ejes[0].set_ylabel("SER")
+    ejes[0].figure.legend(*ejes[0].get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(0.5, 1.0),
+                          ncol=4, frameon=False)

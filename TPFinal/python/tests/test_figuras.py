@@ -123,3 +123,42 @@ def test_las_curvas_del_fde_sin_prefijo_llevan_la_diferencia_relativa_a_la_varia
         np.testing.assert_allclose(curvas[0].get_ydata(), [10.0, -10.0])        # 100 * dif / errores de (a)
         assert len(ax.collections) == 3                            # bandas de ±2 errores estándar
     assert "ser_fde_sin_cp" in figuras.FIGURAS
+
+
+def test_las_figuras_de_la_estimacion_por_dechirp_se_dibujan_desde_los_datos(tmp_path):
+    import simulacion_dechirp as sd
+
+    snr = [-8.0, -4.0]
+    error = {"snr": snr, "teoria_dechirp": [-14.0, -18.0]}
+    for canal in ("C1", "C2", "C3"):
+        error[canal] = {nombre: [-5.0, -9.0] for nombre in sd.ESTIMADORES}
+    destino = tmp_path / "estimacion_dechirp.pdf"
+
+    figura = figuras.estimacion_dechirp(destino, error)
+
+    assert destino.stat().st_size > 0 and len(figura.axes) == 3
+    assert [ax.get_title() for ax in figura.axes] == ["Canal C1", "Canal C2", "Canal C3"]
+
+    curva = {n: [-1.0, -3.0, -4.0] for n in ("ceros", "ini")}
+    entrada = {"C1": {"regimen_db": -4.0, "curva_db": curva}, "paso_muestras": 16}
+    aprendizaje = figuras.aprendizaje_dechirp(tmp_path / "aprendizaje_dechirp.pdf", {"10": entrada, "-8": entrada})
+
+    assert (tmp_path / "aprendizaje_dechirp.pdf").stat().st_size > 0 and len(aprendizaje.axes) == 2
+
+
+def test_la_respuesta_conjunta_con_dechirp_y_las_curvas_de_ser_se_guardan(tmp_path):
+    import simulacion_dechirp as sd
+
+    figuras.hw_dechirp(tmp_path / "hw_dechirp.pdf")
+    datos = {"snr": [-10.0, -8.0], "tramas": 10, "simbolos_por_trama": 32}
+    for canal in sd.CANALES_SIM:
+        for receptor in sd.RECEPTORES:
+            datos[f"{canal}_{receptor}"] = [0.1, 0.0]
+    figura = figuras.ser_dechirp(tmp_path / "ser_dechirp.pdf", datos)
+
+    assert (tmp_path / "hw_dechirp.pdf").stat().st_size > 0 and (tmp_path / "ser_dechirp.pdf").stat().st_size > 0
+    assert len(figura.axes) == 4
+    for ax in figura.axes:
+        for linea in ax.get_lines():
+            assert np.all(np.asarray(linea.get_ydata()) > 0)
+    assert {"estimacion_dechirp", "aprendizaje_dechirp", "hw_dechirp", "ser_dechirp"} <= set(figuras.FIGURAS)
