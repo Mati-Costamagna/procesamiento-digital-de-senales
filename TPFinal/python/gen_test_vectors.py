@@ -19,7 +19,7 @@ Convenciones de los headers:
   muestras) para no llenar la flash: una trama completa ocupa ≈86 kB.
 
 Cada set usa su propio generador aleatorio [SEMILLA, k], así que agregar uno
-nuevo no cambia los demás. Los de NLMS, FDE y DDC los agregan #8, #9 y #14.
+nuevo no cambia los demás. Los de FDE y DDC los agregan #9 y #14.
 """
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +30,7 @@ import config
 from channels import CANALES, agregar_awgn, aplicar_canal, awgn, canal_c4, cfo_por_sfo, deteriorar_sincronismo
 from demod import dechirp, demodular, espectro_cpa
 from encoder import codificar, texto_a_bits
+from equalizer import filtrar, nlms, senal_deseada
 from frame import demodular_trama, generar_trama
 from sync import alinear_ventana, detectar_preambulo
 from waveform import downchirp, modular, upchirp
@@ -58,6 +59,7 @@ class Header:
     macros: list = field(default_factory=list)      # (nombre, literal C, comentario)
     arreglos: list = field(default_factory=list)
     semilla: list = None                            # la completa `generar`
+    guardas: list = field(default_factory=list)     # (macro de lora_params.h, valor) que además se verifican
 
 
 # ---- Conversión de valores ------------------------------------------------------
@@ -129,6 +131,10 @@ def escribir(header, carpeta):
         f"    (LORA_SFD_CUARTOS != {p.LORA_SFD_CUARTOS}U)",
         f'#error "{header.nombre}.h se genero con otros parametros de lora_params.h: regenerar con gen_test_vectors.py"',
         "#endif",
+        *([f"#if {' || '.join(f'({macro} != {valor}U)' for macro, valor in header.guardas)}",
+           f'#error "{header.nombre}.h se genero con otros parametros del ecualizador en lora_params.h: '
+           'regenerar con gen_test_vectors.py"',
+           "#endif"] if header.guardas else []),
         "",
         "#ifndef TV_DATO",
         "#define TV_DATO static const __attribute__((unused))   /* cada test usa solo algunos arreglos */",
@@ -268,12 +274,47 @@ def vectores_canal(rng):
                   macros=macros, arreglos=arreglos)
 
 
+def vectores_nlms(rng):
+    snr_db, canal, n_salida = 10.0, "C1", config.LORA_MUESTRAS_SIMBOLO
+    preambulo = np.tile(upchirp(), config.LORA_PREAMBULO_UPCHIRPS)
+    entrada = agregar_awgn(aplicar_canal(preambulo, CANALES[canal]), snr_db, rng, potencia_senal=1.0)
+    # La referencia se calcula con los valores ya redondeados a float32: son los que lee el C.
+    entrada = intercalar(entrada)
+    deseada = intercalar(senal_deseada(preambulo))
+    x = entrada[0::2].astype(np.float64) + 1j * entrada[1::2]
+    d = deseada[0::2].astype(np.float64) + 1j * deseada[1::2]
+    entrenado = nlms(x, d)
+    simple = nlms(x.astype(np.complex64), d.astype(np.complex64), dtipo=np.complex64)
+    desvio = np.max(np.abs(simple.w - entrenado.w)) / np.max(np.abs(entrenado.w))
+    assert desvio < TOLERANCIA_F32 / 5, f"el NLMS en float32 se aparta {desvio:.1e}"
+    congelada = filtrar(x, entrenado.w)[-n_salida:]
+    return Header("tv_nlms", "eq_nlms.c (#22)",
+                  "Vectores del NLMS complejo: entrenamiento con el preambulo y coeficientes congelados.",
+                  macros=[("TV_NLMS_MUESTRAS", f"{x.size}U", "muestras de entrenamiento: los 8 upchirps del preambulo"),
+                          ("TV_NLMS_SALIDA_MUESTRAS", f"{n_salida}U", "muestras de tv_nlms_salida y tv_nlms_congelada"),
+                          ("TV_NLMS_L", f"{config.EQ_L}U", "coeficientes; x[0] es la muestra actual, y = w^H x"),
+                          ("TV_NLMS_DELTA", f"{config.EQ_DELTA}U", "d[n] = preambulo[n - DELTA]"),
+                          ("TV_NLMS_MU", _literal(config.EQ_MU, "float"), "paso normalizado de la Ec. 13"),
+                          ("TV_NLMS_REG", _literal(config.EQ_REG, "float"), "delta de la Ec. 13"),
+                          ("TV_NLMS_SNR_DB", _literal(snr_db, "float"), f"SNR referida a BW, canal {canal}")],
+                  arreglos=[Arreglo("tv_nlms_entrada", entrada, "float", f"preambulo recibido por {canal} con ruido"),
+                            Arreglo("tv_nlms_deseada", deseada, "float", "senal deseada d[n] (la referencia)"),
+                            Arreglo("tv_nlms_salida", intercalar(entrenado.salida[:n_salida]), "float",
+                                    "salida y[n] = w[n]^H x[n] del primer upchirp, antes de actualizar w: para depurar"),
+                            Arreglo("tv_nlms_w", intercalar(entrenado.w), "float",
+                                    "coeficientes al terminar el entrenamiento (||x||^2 directa en cada paso)"),
+                            Arreglo("tv_nlms_congelada", intercalar(congelada), "float",
+                                    "salida con w congelado, filtrando tv_nlms_entrada entera: sus ultimas muestras")],
+                  guardas=[("EQ_L", config.EQ_L), ("EQ_DELTA", config.EQ_DELTA)])
+
+
 HEADERS = {
     "tv_encoder": vectores_encoder,
     "tv_lora_mod": vectores_mod,
     "tv_lora_demod": vectores_demod,
     "tv_sync": vectores_sync,
     "tv_canal": vectores_canal,
+    "tv_nlms": vectores_nlms,
 }
 
 

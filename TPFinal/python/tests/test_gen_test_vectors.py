@@ -12,6 +12,7 @@ import gen_test_vectors as gtv
 from channels import aplicar_canal
 from demod import dechirp, demodular
 from encoder import texto_a_bits
+from equalizer import filtrar, nlms, senal_deseada
 from frame import demodular_trama, generar_trama
 from sync import alinear_ventana, detectar_preambulo
 from waveform import upchirp
@@ -177,6 +178,42 @@ def test_canal_fir_y_ruido_pregenerado(tv, macros):
     assert numero(macros["tv_canal"]["TV_CANAL_SIGMA"]) == pytest.approx(sigma, rel=1e-6)
     np.testing.assert_allclose(complejo(can["tv_canal_ruidosa_c1"]),
                                complejo(can["tv_canal_salida_c1"]) + sigma * ruido, atol=1e-6)
+
+
+def test_nlms_entrada_referencia_salida_y_coeficientes(tv, macros):
+    eq, m = tv["tv_nlms"], macros["tv_nlms"]
+    x, d = complejo(eq["tv_nlms_entrada"]), complejo(eq["tv_nlms_deseada"])
+    assert numero(m["TV_NLMS_MUESTRAS"]) == x.size == config.LORA_PREAMBULO_UPCHIRPS * config.LORA_MUESTRAS_SIMBOLO
+    assert (numero(m["TV_NLMS_L"]), numero(m["TV_NLMS_DELTA"])) == (config.EQ_L, config.EQ_DELTA)
+    assert numero(m["TV_NLMS_MU"]) == pytest.approx(config.EQ_MU)
+    assert numero(m["TV_NLMS_REG"]) == pytest.approx(config.EQ_REG)
+
+    np.testing.assert_allclose(d, senal_deseada(np.tile(upchirp(), config.LORA_PREAMBULO_UPCHIRPS)), atol=1e-7)
+    entrenado = nlms(x, d)
+    w = complejo(eq["tv_nlms_w"])
+    np.testing.assert_allclose(w, entrenado.w, atol=1e-6 * np.abs(w).max())
+    salida = complejo(eq["tv_nlms_salida"])
+    np.testing.assert_allclose(salida, entrenado.salida[: salida.size], atol=1e-6)
+    congelada = complejo(eq["tv_nlms_congelada"])
+    np.testing.assert_allclose(congelada, filtrar(x, w)[-congelada.size:], atol=1e-6)
+
+
+def test_el_nlms_en_float32_entra_en_la_tolerancia_del_header(tv):
+    eq = tv["tv_nlms"]
+    x, d = complejo(eq["tv_nlms_entrada"]), complejo(eq["tv_nlms_deseada"])
+    w = complejo(eq["tv_nlms_w"])
+
+    simple = nlms(x.astype(np.complex64), d.astype(np.complex64), dtipo=np.complex64)
+
+    assert np.max(np.abs(simple.w - w)) / np.max(np.abs(w)) < gtv.TOLERANCIA_F32 / 5
+
+
+def test_tv_nlms_verifica_tambien_los_parametros_del_ecualizador(generados):
+    texto = (generados / "tv_nlms.h").read_text(encoding="ascii")
+
+    assert f"(EQ_L != {config.EQ_L}U) || (EQ_DELTA != {config.EQ_DELTA}U)" in texto
+    otro = (generados / "tv_lora_mod.h").read_text(encoding="ascii")
+    assert "EQ_L" not in otro                   # los demás no dependen del ecualizador
 
 
 # ---- Compilan para el Cortex-M33 --------------------------------------------------
