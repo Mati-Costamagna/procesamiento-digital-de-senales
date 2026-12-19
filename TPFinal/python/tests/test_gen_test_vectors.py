@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import config
+import fde
 import gen_test_vectors as gtv
 from channels import aplicar_canal
 from demod import dechirp, demodular
@@ -15,7 +16,7 @@ from encoder import texto_a_bits
 from equalizer import filtrar, nlms, senal_deseada
 from frame import demodular_trama, generar_trama
 from sync import alinear_ventana, detectar_preambulo
-from waveform import upchirp
+from waveform import downchirp, upchirp
 
 COMMON = gtv.DESTINO.parent                    # firmware/common, donde está lora_params.h
 
@@ -114,7 +115,9 @@ def test_el_total_entra_holgado_en_la_flash(generados):
         _, macros = leer_header(ruta)
         total += int(macros[f"{ruta.stem.upper()}_BYTES"].rstrip("U"))
 
-    assert total < 200 * 1024       # de 2 MB de flash del MCXN947
+    # Una app de prueba que incluya todos en Debug (-O0 conserva los static const
+    # sin usar) ocupa menos del 13 % de los 2 MB de flash del MCXN947.
+    assert total < 256 * 1024
 
 
 # ---- Los vectores son los del simulador -------------------------------------------
@@ -214,6 +217,54 @@ def test_tv_nlms_verifica_tambien_los_parametros_del_ecualizador(generados):
     assert f"(EQ_L != {config.EQ_L}U) || (EQ_DELTA != {config.EQ_DELTA}U)" in texto
     otro = (generados / "tv_lora_mod.h").read_text(encoding="ascii")
     assert "EQ_L" not in otro                   # los demás no dependen del ecualizador
+
+
+def test_fde_estimacion_ecualizadores_y_un_bloque_del_payload(tv, macros):
+    v, m = tv["tv_fde"], macros["tv_fde"]
+    n, p, largo = (int(numero(m[k])) for k in ("TV_FDE_N", "TV_FDE_P", "TV_FDE_L"))
+    assert (n, p, largo) == (config.FDE_N_FFT, config.FDE_UPCHIRPS, config.FDE_N_CP + 1)
+    ventanas = complejo(v["tv_fde_entrada"]).reshape(p, n)
+    por_bin = fde.estimar_canal_ls(ventanas)
+    con_l = fde.estimar_canal_ls_coeficientes(ventanas)
+
+    def igual(nombre, referencia):
+        c = complejo(v[nombre])
+        np.testing.assert_allclose(c, referencia, atol=1e-6 * np.abs(referencia).max(), err_msg=nombre)
+
+    igual("tv_fde_h", por_bin.h)
+    assert numero(m["TV_FDE_RUIDO"]) == pytest.approx(por_bin.ruido, rel=1e-6)
+    igual("tv_fde_w_zf", fde.ecualizador_zf(por_bin.h))
+    igual("tv_fde_w_mmse", fde.ecualizador_mmse(por_bin.h, por_bin.ruido))
+    igual("tv_fde_coeficientes", con_l.coeficientes)
+    igual("tv_fde_h_l", con_l.h)
+    w = fde.ecualizador_mmse(con_l.h, con_l.ruido)
+    igual("tv_fde_w_mmse_l", w)
+    ecualizado = fde.diezmar(np.fft.fft(complejo(v["tv_fde_bloque"])) * w)
+    igual("tv_fde_ecualizado", ecualizado)
+    simbolo = np.argmax(np.abs(np.fft.fft(ecualizado * downchirp(config.LORA_SF, 1))))
+    assert simbolo == numero(m["TV_FDE_SIMBOLO"])
+
+
+def test_el_fde_en_float32_entra_en_las_tolerancias_del_header(tv, macros):
+    v, m = tv["tv_fde"], macros["tv_fde"]
+    ventanas = complejo(v["tv_fde_entrada"]).reshape(config.FDE_UPCHIRPS, config.FDE_N_FFT)
+
+    simple = gtv.fde_float32(ventanas, complejo(v["tv_fde_bloque"]))
+
+    tol_w = numero(m["TV_FDE_TOL_W"])
+    assert gtv.TOLERANCIA_F32 < tol_w <= 20 * gtv.TOLERANCIA_F32
+    for nombre, tolerancia in (("tv_fde_h", gtv.TOLERANCIA_F32), ("tv_fde_coeficientes", gtv.TOLERANCIA_F32),
+                               ("tv_fde_h_l", gtv.TOLERANCIA_F32), ("tv_fde_w_zf", tol_w),
+                               ("tv_fde_w_mmse", tol_w), ("tv_fde_w_mmse_l", tol_w), ("tv_fde_ecualizado", tol_w)):
+        referencia = complejo(v[nombre])
+        desvio = np.max(np.abs(simple[nombre] - referencia)) / np.max(np.abs(referencia))
+        assert desvio < tolerancia / 5, (nombre, desvio)
+
+
+def test_tv_fde_verifica_tambien_los_parametros_del_fde(generados):
+    texto = (generados / "tv_fde.h").read_text(encoding="ascii")
+
+    assert f"(FDE_UPCHIRPS != {config.FDE_UPCHIRPS}U) || (FDE_N_CP != {config.FDE_N_CP}U)" in texto
 
 
 # ---- Compilan para el Cortex-M33 --------------------------------------------------

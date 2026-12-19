@@ -19,7 +19,7 @@ Convenciones de los headers:
   muestras) para no llenar la flash: una trama completa ocupa ≈86 kB.
 
 Cada set usa su propio generador aleatorio [SEMILLA, k], así que agregar uno
-nuevo no cambia los demás. Los de FDE y DDC los agregan #9 y #14.
+nuevo no cambia los demás. El de DDC lo agrega #14.
 """
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 import config
+import fde
 from channels import CANALES, agregar_awgn, aplicar_canal, awgn, canal_c4, cfo_por_sfo, deteriorar_sincronismo
 from demod import dechirp, demodular, espectro_cpa
 from encoder import codificar, texto_a_bits
@@ -38,6 +39,7 @@ from waveform import downchirp, modular, upchirp
 DESTINO = Path(__file__).resolve().parents[1] / "firmware" / "common" / "test_vectors"
 SEMILLA = 2026
 TOLERANCIA_F32 = 1e-5          # error relativo: max|c - ref| / max|ref|
+TOLERANCIA_W_FDE = 2e-4        # los W del FDE: el nulo de C2 (40 dB) amplifica el redondeo de Ĥ
 
 _BYTES = {"float": 4, "int32_t": 4, "int16_t": 2, "uint16_t": 2, "uint8_t": 1}
 _POR_LINEA = 8
@@ -308,6 +310,84 @@ def vectores_nlms(rng):
                   guardas=[("EQ_L", config.EQ_L), ("EQ_DELTA", config.EQ_DELTA)])
 
 
+def fde_float32(ventanas, bloque):
+    """La cadena del FDE en complex64, como la haría el C en float32: para medir el redondeo."""
+    c64 = np.complex64
+    y = np.fft.fft(np.asarray(ventanas, dtype=c64), axis=-1)
+    media = np.mean(y, axis=-2, dtype=c64)
+    ruido = np.mean(np.sum(np.abs(y - media) ** 2, axis=-2) / np.float32(y.shape[-2] - 1), dtype=np.float32)
+    x = fde.espectro_upchirp().astype(c64)
+    x2 = np.abs(x) ** 2
+    banda = fde.banda_util()
+
+    def mmse(h):
+        return np.where(banda, np.conj(h) / (np.abs(h) ** 2 + ruido / x2), 0).astype(c64)
+
+    h = media / x
+    coeficientes = media[fde.BINS_BANDA] @ fde.pseudoinversa_ls(config.FDE_N_CP + 1).T.astype(c64)
+    h_l = np.fft.fft(coeficientes, config.FDE_N_FFT)
+    w_l = mmse(h_l)
+    return {"tv_fde_h": h, "tv_fde_w_zf": np.where(banda, 1 / h, 0).astype(c64), "tv_fde_w_mmse": mmse(h),
+            "tv_fde_coeficientes": coeficientes, "tv_fde_h_l": h_l, "tv_fde_w_mmse_l": w_l,
+            "tv_fde_ecualizado": fde.diezmar(np.fft.fft(np.asarray(bloque, dtype=c64)) * w_l)}
+
+
+def vectores_fde(rng):
+    snr_db, canal, n_cp, n = 10.0, "C2", config.FDE_N_CP, config.FDE_N_FFT
+    simbolo = int(rng.integers(0, config.LORA_M))
+    tx = np.concatenate([np.tile(upchirp(), config.LORA_PREAMBULO_UPCHIRPS),
+                         fde.agregar_prefijo(modular(np.array([simbolo])), n_cp)])
+    rx = intercalar(agregar_awgn(aplicar_canal(tx, CANALES[canal]), snr_db, rng, potencia_senal=1.0))
+    # La referencia se calcula con los valores ya redondeados a float32: son los que lee el C.
+    x = rx[0::2].astype(np.float64) + 1j * rx[1::2]
+    ventanas = fde.ventanas_preambulo(x)
+    bloque = fde.quitar_prefijo(x, 1, n_cp, inicio=config.LORA_PREAMBULO_UPCHIRPS * n)[0]
+    por_bin = fde.estimar_canal_ls(ventanas)
+    con_l = fde.estimar_canal_ls_coeficientes(ventanas)
+    w_l = fde.ecualizador_mmse(con_l.h, con_l.ruido)
+    referencia = {"tv_fde_h": por_bin.h, "tv_fde_w_zf": fde.ecualizador_zf(por_bin.h),
+                  "tv_fde_w_mmse": fde.ecualizador_mmse(por_bin.h, por_bin.ruido),
+                  "tv_fde_coeficientes": con_l.coeficientes, "tv_fde_h_l": con_l.h, "tv_fde_w_mmse_l": w_l,
+                  "tv_fde_ecualizado": fde.diezmar(np.fft.fft(bloque) * w_l)}
+    detectado = np.argmax(np.abs(np.fft.fft(referencia["tv_fde_ecualizado"] * downchirp(config.LORA_SF, 1))))
+    assert detectado == simbolo, "el bloque de prueba no se demodula bien"
+    simple = fde_float32(ventanas, bloque)
+    for nombre, valor in referencia.items():
+        tolerancia = TOLERANCIA_W_FDE if "_w_" in nombre or "ecualizado" in nombre else TOLERANCIA_F32
+        desvio = np.max(np.abs(simple[nombre] - valor)) / np.max(np.abs(valor))
+        assert desvio < tolerancia / 5, f"{nombre} en float32 se aparta {desvio:.1e}"
+    return Header("tv_fde", "eq_fde.c (#23)",
+                  "Vectores del FDE: estimacion LS con el preambulo, ZF/MMSE y un bloque del payload.",
+                  macros=[("TV_FDE_N", f"{n}U", "puntos de la FFT por simbolo"),
+                          ("TV_FDE_P", f"{config.FDE_UPCHIRPS}U", "ventanas del preambulo que promedia la estimacion"),
+                          ("TV_FDE_L", f"{config.FDE_N_CP + 1}U", "coeficientes del canal en la estimacion corta"),
+                          ("TV_FDE_N_CP", f"{n_cp}U", "prefijo ciclico de cada simbolo del payload"),
+                          ("TV_FDE_RUIDO", _literal(por_bin.ruido, "float"),
+                           "sigma^2 estimada: varianza del ruido por bin de la FFT"),
+                          ("TV_FDE_SIMBOLO", f"{simbolo}U", "simbolo de tv_fde_bloque"),
+                          ("TV_FDE_SNR_DB", _literal(snr_db, "float"), f"SNR referida a BW, canal {canal}"),
+                          ("TV_FDE_TOL_W", _literal(TOLERANCIA_W_FDE, "float"),
+                           "tolerancia de los W y del bloque ecualizado: el nulo de C2 amplifica el redondeo")],
+                  arreglos=[Arreglo("tv_fde_entrada", intercalar(ventanas), "float",
+                                    f"ventanas 1 a {config.FDE_UPCHIRPS} del preambulo recibido por {canal} "
+                                    "(la 0 no tiene prefijo y se descarta)"),
+                            Arreglo("tv_fde_h", intercalar(referencia["tv_fde_h"]), "float",
+                                    "H_LS por bin (Ec. 14), en el orden de la FFT"),
+                            Arreglo("tv_fde_w_zf", intercalar(referencia["tv_fde_w_zf"]), "float",
+                                    "W_ZF = 1/H en la banda util (|m| < M/2) y 0 afuera"),
+                            Arreglo("tv_fde_w_mmse", intercalar(referencia["tv_fde_w_mmse"]), "float",
+                                    "W_MMSE = H* / (|H|^2 + sigma^2/|X[m]|^2) en la banda util y 0 afuera"),
+                            Arreglo("tv_fde_coeficientes", intercalar(con_l.coeficientes), "float",
+                                    "los L coeficientes del canal estimados por LS en la banda util"),
+                            Arreglo("tv_fde_h_l", intercalar(con_l.h), "float", "H = FFT de los L coeficientes"),
+                            Arreglo("tv_fde_w_mmse_l", intercalar(w_l), "float", "W_MMSE con H de los L coeficientes"),
+                            Arreglo("tv_fde_bloque", intercalar(bloque), "float",
+                                    "un simbolo del payload recibido, sin su prefijo"),
+                            Arreglo("tv_fde_ecualizado", intercalar(referencia["tv_fde_ecualizado"]), "float",
+                                    "FFT del bloque x W_MMSE (L coef.), bins de la banda, IFFT de M: un chip por muestra")],
+                  guardas=[("FDE_UPCHIRPS", config.FDE_UPCHIRPS), ("FDE_N_CP", config.FDE_N_CP)])
+
+
 HEADERS = {
     "tv_encoder": vectores_encoder,
     "tv_lora_mod": vectores_mod,
@@ -315,6 +395,7 @@ HEADERS = {
     "tv_sync": vectores_sync,
     "tv_canal": vectores_canal,
     "tv_nlms": vectores_nlms,
+    "tv_fde": vectores_fde,
 }
 
 
