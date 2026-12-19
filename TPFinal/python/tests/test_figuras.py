@@ -162,3 +162,26 @@ def test_la_respuesta_conjunta_con_dechirp_y_las_curvas_de_ser_se_guardan(tmp_pa
         for linea in ax.get_lines():
             assert np.all(np.asarray(linea.get_ydata()) > 0)
     assert {"estimacion_dechirp", "aprendizaje_dechirp", "hw_dechirp", "ser_dechirp"} <= set(figuras.FIGURAS)
+
+
+def test_la_figura_de_ser_dechirp_usa_marcas_enteras_titulos_cortos_y_la_paleta_del_repositorio(tmp_path):
+    import simulacion_dechirp as sd
+    from graficos import SERIES
+
+    datos = {"snr": [-14.0, -13.0, -12.0, -11.0, -10.0, -9.0, -8.0, -7.0, -6.0], "tramas": 1500,
+             "simbolos_por_trama": 32}
+    for canal in sd.CANALES_SIM:
+        for receptor in sd.RECEPTORES:
+            datos[f"{canal}_{receptor}"] = [0.1] * 9
+
+    figura = figuras.ser_dechirp(tmp_path / "ser_dechirp.pdf", datos)
+
+    for ax in figura.axes:
+        assert all(float(t).is_integer() for t in ax.get_xticks() if -15 < t < -5)
+        assert ax.get_ylim()[0] <= 3e-5
+    assert [ax.get_title() for ax in figura.axes] == ["AWGN", "Canal C1", "Canal C2", "Canal C3"]
+    colores = {l.get_label(): l.get_color() for l in figura.axes[0].get_lines()}
+    assert colores["NLMS desde ceros"] == SERIES[0]["color"]
+    assert colores["Sin ecualizar"] == SERIES[1]["color"]
+    assert colores["NLMS inicializado"] not in (SERIES[0]["color"], SERIES[2]["color"])
+    assert colores["w₀ sin adaptar"] not in (SERIES[2]["color"], colores["NLMS inicializado"])

@@ -280,18 +280,19 @@ def curvas_ser_dechirp(ejes, datos, canales=("AWGN", "C1", "C2", "C3")):
     snr = np.asarray(datos["snr"])
     limite = 1 / (datos["tramas"] * datos["simbolos_por_trama"])
     series = (("sin", "Sin ecualizar", {"color": SERIES[1]["color"], "linestyle": "--", "linewidth": 1.4, "marker": "o"}),
-              ("nlms0", "NLMS desde ceros", {"color": "#555555", "linestyle": "-", "linewidth": 1.4, "marker": "s"}),
-              ("nlms_ini", "NLMS inicializado", {**SERIES[0], "linewidth": 2.0, "marker": "D"}),
-              ("w0", "w₀ sin adaptar", {"color": SERIES[2]["color"], "linestyle": "-.", "linewidth": 1.6, "marker": "v"}))
+              ("nlms0", "NLMS desde ceros", {"color": SERIES[0]["color"], "linestyle": "-", "linewidth": 1.6, "marker": "s"}),
+              ("nlms_ini", "NLMS inicializado", {"color": "#7b3fa0", "linestyle": "-", "linewidth": 1.6, "marker": "o"}),
+              ("w0", "w₀ sin adaptar", {"color": "#8c5a2b", "linestyle": "-.", "linewidth": 1.6, "marker": "v"}))
     for ax, canal in zip(ejes, canales):
         for clave, nombre, trazo in series:
             serie = np.asarray(datos[f"{canal}_{clave}"], dtype=float)
             ax.plot(snr[serie > 0], serie[serie > 0], label=nombre, markersize=3, **trazo)
         ax.axhline(limite, color=GRIS_REFERENCIA, linestyle=":", linewidth=0.8)
         ax.set_yscale("log")
-        ax.set_ylim(1e-4, 1)
+        ax.set_ylim(2e-5, 1)
         ax.set_xlim(snr.min() - 0.5, snr.max() + 0.5)
-        ax.set_title("AWGN (canal plano)" if canal == "AWGN" else f"Canal {canal}")
+        ax.set_xticks(np.arange(np.ceil(snr.min() / 2) * 2, snr.max() + 1, 4))
+        ax.set_title("AWGN" if canal == "AWGN" else f"Canal {canal}")
         ax.set_xlabel("SNR [dB]")
     ejes[0].set_ylabel("SER")
     ejes[0].figure.legend(*ejes[0].get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(0.5, 1.0),
