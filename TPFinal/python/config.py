@@ -41,3 +41,6 @@ EQ_SNR_MIN_DB = -20.0                         # debajo de esta SNR estimada no s
 
 # ---- Ecualizador en frecuencia (sección 3.5) ----
 FDE_N_FFT = LORA_MUESTRAS_SIMBOLO             # una FFT de 256 puntos por símbolo
+FDE_UPCHIRPS = LORA_PREAMBULO_UPCHIRPS - 1    # promedia H_LS: el primer upchirp hace de prefijo
+FDE_N_CP = 8                                  # prefijo cíclico del payload, variante (a) (#9): cubre
+                                              # la memoria de C1-C4 (C4 tiene 9 coeficientes)

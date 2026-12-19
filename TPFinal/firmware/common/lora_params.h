@@ -52,5 +52,8 @@
 
 /* ---- Ecualizador en frecuencia (seccion 3.5) ---- */
 #define FDE_N_FFT               LORA_MUESTRAS_SIMBOLO       /* una FFT de 256 puntos por simbolo */
+#define FDE_UPCHIRPS            (LORA_PREAMBULO_UPCHIRPS - 1U) /* promedia H_LS: el primer upchirp hace de prefijo */
+#define FDE_N_CP                8U                          /* prefijo ciclico del payload, variante (a) (#9): cubre */
+                                                            /* la memoria de C1-C4 (C4 tiene 9 coeficientes) */
 
 #endif /* LORA_PARAMS_H */
