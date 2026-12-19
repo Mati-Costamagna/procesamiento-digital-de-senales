@@ -1,6 +1,6 @@
 # TP Final: ecualizador de canal para un transceptor LoRa (FSCM)
 
-Transceptor LoRa simplificado distribuido entre dos FRDM-MCXN947 (placa 1 transmite, placa 2 recibe), con un ecualizador de canal adaptativo en el receptor. La propuesta completa está en [`documentacion/TPFinal/anteproyecto.tex`](../documentacion/TPFinal/anteproyecto.tex) y el plan de trabajo en la issue de seguimiento #39.
+Transceptor LoRa simplificado distribuido entre dos FRDM-MCXN947 (placa 1 transmite, placa 2 recibe), con un ecualizador de canal adaptativo en el receptor. La propuesta completa está en [`documentacion/TPFinal/anteproyecto.tex`](../documentacion/TPFinal/anteproyecto.tex) y el plan de trabajo en la issue de seguimiento #39. Las decisiones de diseño que el anteproyecto no fijaba o que se apartan de él están en el [registro de decisiones](../documentacion/TPFinal/decisiones/README.md), cada una con su evidencia y cómo reproducirla.
 
 ## Estructura
 
