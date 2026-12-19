@@ -29,13 +29,15 @@ CONV_FACTOR = 8                               # interpolación L = diezmado M_d
 CONV_FS_HZ = LORA_FS_HZ * CONV_FACTOR         # DAC14 y ADC: 400 kS/s
 CONV_FIF_HZ = CONV_FS_HZ // 4                 # IF = fs/4 = 100 kHz: mezclador {1,0,-1,0}
 
-# ---- Ecualizador NLMS: valores de la simulación preliminar (sección 7) ----
+# ---- Ecualizador NLMS (sección 3.4; la sección 7 usó mu = 0,05: ver #8) ----
 EQ_L = 16                                     # coeficientes complejos a T/2
 EQ_DELTA = EQ_L // 2                          # retardo de la señal deseada d[n]
-EQ_MU = 0.05                                  # paso normalizado, 0 < mu < 2
+EQ_MU = 0.02                                  # paso normalizado, 0 < mu < 2: con 0,05, el doble
+                                              # de errores entre -9 y -4 dB (barrido de #8)
 EQ_REG = 1e-3                                 # delta de la Ec. 13: evita dividir por cero con la
                                               # linea de retardo vacia (||x||^2 ~ L con potencia 1)
-EQ_SNR_MIN_DB = -12.0                         # debajo de esta SNR estimada no se ecualiza (#8)
+EQ_SNR_MIN_DB = -20.0                         # debajo de esta SNR estimada no se ecualiza (#8):
+                                              # con mu = 0,02 ecualizar conviene en -14..-4 dB
 
 # ---- Ecualizador en frecuencia (sección 3.5) ----
 FDE_N_FFT = LORA_MUESTRAS_SIMBOLO             # una FFT de 256 puntos por símbolo

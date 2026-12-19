@@ -1,4 +1,5 @@
 """Script de la sección 7: cadena del receptor, SER, curvas de aprendizaje y archivos generados (#8)."""
+import inspect
 import json
 
 import numpy as np
@@ -106,7 +107,7 @@ def test_simular_ser_devuelve_el_formato_de_ser_json():
     for clave in ("AWGN", "C2_sin", "C2_eq", "C2_conm"):
         assert len(datos[clave]) == 2 and all(0 <= v <= 1 for v in datos[clave])
     assert datos["tramas"] == 4 and datos["simbolos_por_trama"] == config.LORA_PAYLOAD_SIMBOLOS
-    assert datos["umbral_db"] == config.EQ_SNR_MIN_DB
+    assert datos["umbral_db"] == sim.UMBRAL_SECCION_7_DB
     assert sim.simular_ser(snrs=[-6.0, -5.0], canales=["C2"], n_tramas=4, semilla=1) == datos
 
 
@@ -143,6 +144,10 @@ def test_la_seccion_7_usa_su_propio_mu_y_no_el_de_diseno(monkeypatch):
 
     assert sim.MU_SECCION_7 == 0.05
     assert pasos == [sim.MU_SECCION_7] * 3
+    # Y el umbral del receptor conmutado de ser.json: el óptimo para μ̃ = 0,05.
+    assert sim.UMBRAL_SECCION_7_DB == -12.0
+    for funcion in (sim.simular_punto, sim.simular_ser):
+        assert inspect.signature(funcion).parameters["umbral_db"].default == sim.UMBRAL_SECCION_7_DB
 
 
 # ---- Curvas de aprendizaje, |H·W| y estudio de μ̃ ----------------------------------------

@@ -23,7 +23,8 @@ Lo que el anteproyecto no fija se reconstruyó en #8:
   recorte el último símbolo del payload.
 - Sin ecualizar y con NLMS se miden sobre las mismas tramas y el mismo ruido.
 - Receptor conmutado ("conm"): ecualiza sólo si la SNR estimada con el
-  preámbulo llega a `EQ_SNR_MIN_DB` (el criterio que propone #8).
+  preámbulo llega a `UMBRAL_SECCION_7_DB` (el criterio que propone #8). Con el
+  μ̃ = 0,02 de diseño ecualizar siempre conviene en esta grilla: ver config.py.
 
 Con esto se reproducen la rama NLMS, C2 y el canal plano; C1 y C3 sin
 ecualizar dan ≈ 0,25 dB mejor que el script perdido entre −9 y −7 dB, y a
@@ -48,6 +49,7 @@ from waveform import downchirp, modular, upchirp
 CARPETA = Path(__file__).resolve().parents[2] / "documentacion" / "TPFinal" / "figuras"
 SEMILLA = 2026
 MU_SECCION_7 = 0.05                     # μ̃ de la sección 7; el de diseño es config.EQ_MU
+UMBRAL_SECCION_7_DB = -12.0             # óptimo del receptor conmutado con μ̃ = 0,05 (#8)
 SNR_DB = [float(s) for s in range(-14, -3)]
 CANALES_SIM = ["C1", "C2", "C3"]
 N_TRAMAS = 1000
@@ -105,7 +107,7 @@ class Punto:
 
 
 def simular_punto(canal, snr_db, n_tramas, rng, n_simbolos=config.LORA_PAYLOAD_SIMBOLOS, lote=250,
-                  umbral_db=config.EQ_SNR_MIN_DB, mu=MU_SECCION_7, normalizacion="instantanea"):
+                  umbral_db=UMBRAL_SECCION_7_DB, mu=MU_SECCION_7, normalizacion="instantanea"):
     """SER sin ecualizar, con el ecualizador y conmutado, sobre las mismas tramas.
 
     `canal` es "AWGN" (canal plano: sólo el receptor sin ecualizar) o uno de CANALES.
@@ -130,7 +132,7 @@ def simular_punto(canal, snr_db, n_tramas, rng, n_simbolos=config.LORA_PAYLOAD_S
 
 
 def simular_ser(snrs=SNR_DB, canales=CANALES_SIM, n_tramas=N_TRAMAS, semilla=SEMILLA,
-                umbral_db=config.EQ_SNR_MIN_DB, progreso=None):
+                umbral_db=UMBRAL_SECCION_7_DB, progreso=None):
     """Las curvas de fig:ser (sección 7) en el formato de ser.json.
 
     Cada punto usa su propio generador [semilla, canal, SNR]: se puede

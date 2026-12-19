@@ -111,8 +111,11 @@ def test_nlms_sigue_la_ec_13_con_la_regularizacion():
     np.testing.assert_allclose(resultado.w, w)
 
 
-def test_los_valores_por_defecto_son_los_de_la_simulacion_preliminar():
-    assert (config.EQ_L, config.EQ_DELTA, config.EQ_MU) == (16, 8, 0.05)
+def test_los_valores_por_defecto_son_los_de_diseno():
+    # μ̃ = 0,02 y no el 0,05 de la sección 7: el barrido de #8 dio la mitad de errores entre
+    # −9 y −4 dB. Con ese paso ecualizar siempre conviene en la grilla, y el umbral queda debajo.
+    assert (config.EQ_L, config.EQ_DELTA, config.EQ_MU) == (16, 8, 0.02)
+    assert config.EQ_SNR_MIN_DB < -14
     assert 0 < config.EQ_REG < 1e-2 * config.EQ_L       # despreciable frente a ||x||² ≈ L con potencia 1
 
 
@@ -146,7 +149,7 @@ def test_nlms_en_precision_simple_se_aparta_poco_de_la_doble(rng):
 def test_sin_canal_ni_ruido_el_nlms_aprende_el_retardo_puro(rng):
     x = gaussiana_de_banda_limitada(rng, (4000,), corte=0.99)
 
-    w = nlms(x, senal_deseada(x)).w
+    w = nlms(x, senal_deseada(x), mu=0.05).w                 # τ ≈ L/(2μ̃) = 160 muestras: 4000 sobran
 
     esperado = np.zeros(config.EQ_L)
     esperado[config.EQ_DELTA] = 1
@@ -353,7 +356,7 @@ def test_la_snr_estimada_con_el_preambulo_es_la_referida_a_bw(canal, snr_db, tol
 
 
 def test_el_ecualizador_se_desactiva_por_debajo_del_umbral():
-    snr = np.array([-14.0, config.EQ_SNR_MIN_DB - 0.1, config.EQ_SNR_MIN_DB, 0.0])
+    snr = np.array([config.EQ_SNR_MIN_DB - 6, config.EQ_SNR_MIN_DB - 0.1, config.EQ_SNR_MIN_DB, 0.0])
 
     np.testing.assert_array_equal(usar_ecualizador(snr), [False, False, True, True])
     assert not usar_ecualizador(-5.0, umbral_db=-4.0)

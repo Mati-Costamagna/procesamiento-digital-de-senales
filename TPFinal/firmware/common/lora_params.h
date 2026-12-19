@@ -40,13 +40,15 @@
 #define CONV_FS_HZ              (LORA_FS_HZ * CONV_FACTOR)  /* DAC14 y ADC: 400 kS/s */
 #define CONV_FIF_HZ             (CONV_FS_HZ / 4U)           /* IF = fs/4 = 100 kHz: mezclador {1,0,-1,0} */
 
-/* ---- Ecualizador NLMS: valores de la simulacion preliminar (seccion 7) ---- */
+/* ---- Ecualizador NLMS (seccion 3.4; la seccion 7 uso mu = 0,05: ver #8) ---- */
 #define EQ_L                    16U                         /* coeficientes complejos a T/2 */
 #define EQ_DELTA                (EQ_L / 2U)                 /* retardo de la senal deseada d[n] */
-#define EQ_MU                   0.05f                       /* paso normalizado, 0 < mu < 2 */
+#define EQ_MU                   0.02f                       /* paso normalizado, 0 < mu < 2: con 0,05, el doble */
+                                                            /* de errores entre -9 y -4 dB (barrido de #8) */
 #define EQ_REG                  1e-3f                       /* delta de la Ec. 13: evita dividir por cero con la */
                                                             /* linea de retardo vacia (||x||^2 ~ L con potencia 1) */
-#define EQ_SNR_MIN_DB           (-12.0f)                    /* debajo de esta SNR estimada no se ecualiza (#8) */
+#define EQ_SNR_MIN_DB           (-20.0f)                    /* debajo de esta SNR estimada no se ecualiza (#8): */
+                                                            /* con mu = 0,02 ecualizar conviene en -14..-4 dB */
 
 /* ---- Ecualizador en frecuencia (seccion 3.5) ---- */
 #define FDE_N_FFT               LORA_MUESTRAS_SIMBOLO       /* una FFT de 256 puntos por simbolo */
