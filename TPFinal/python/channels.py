@@ -53,9 +53,12 @@ def canal_c4(rng, n_trayectos=C4_TRAYECTOS, tau=C4_TAU, separacion=config.LORA_O
 
 
 def aplicar_canal(x, h):
-    """FIR causal y[n] = Σ h_k x[n-k], del mismo largo que la entrada (como el emulador en C)."""
+    """FIR causal y[n] = Σ h_k x[n-k], del mismo largo que la entrada (como el emulador en C).
+
+    Con `x` de forma (..., largo) filtra cada trama por separado.
+    """
     x = np.asarray(x, dtype=complex)
-    return np.convolve(x, h)[: x.size]
+    return signal.lfilter(np.asarray(h, dtype=complex), [1.0], x, axis=-1)
 
 
 def respuesta_en_frecuencia(h, n_puntos=4001, fs=config.LORA_FS_HZ):

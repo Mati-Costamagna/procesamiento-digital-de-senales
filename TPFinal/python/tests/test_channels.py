@@ -89,6 +89,16 @@ def test_aplicar_canal_es_un_fir_causal_que_conserva_el_largo():
     np.testing.assert_allclose(y[:2], 0)
 
 
+def test_aplicar_canal_filtra_cada_trama_de_un_lote_por_separado(rng):
+    tramas = rng.standard_normal((3, 40)) + 1j * rng.standard_normal((3, 40))
+
+    y = aplicar_canal(tramas, CANALES["C2"])
+
+    assert y.shape == tramas.shape
+    for fila, trama in zip(y, tramas):
+        np.testing.assert_allclose(fila, aplicar_canal(trama, CANALES["C2"]))
+
+
 # ---- AWGN referida a BW ------------------------------------------------------
 
 def potencia_en_banda(x, fs, bw):

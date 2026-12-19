@@ -44,6 +44,9 @@
 #define EQ_L                    16U                         /* coeficientes complejos a T/2 */
 #define EQ_DELTA                (EQ_L / 2U)                 /* retardo de la senal deseada d[n] */
 #define EQ_MU                   0.05f                       /* paso normalizado, 0 < mu < 2 */
+#define EQ_REG                  1e-3f                       /* delta de la Ec. 13: evita dividir por cero con la */
+                                                            /* linea de retardo vacia (||x||^2 ~ L con potencia 1) */
+#define EQ_SNR_MIN_DB           (-12.0f)                    /* debajo de esta SNR estimada no se ecualiza (#8) */
 
 /* ---- Ecualizador en frecuencia (seccion 3.5) ---- */
 #define FDE_N_FFT               LORA_MUESTRAS_SIMBOLO       /* una FFT de 256 puntos por simbolo */

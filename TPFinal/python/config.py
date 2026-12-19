@@ -33,6 +33,9 @@ CONV_FIF_HZ = CONV_FS_HZ // 4                 # IF = fs/4 = 100 kHz: mezclador {
 EQ_L = 16                                     # coeficientes complejos a T/2
 EQ_DELTA = EQ_L // 2                          # retardo de la señal deseada d[n]
 EQ_MU = 0.05                                  # paso normalizado, 0 < mu < 2
+EQ_REG = 1e-3                                 # delta de la Ec. 13: evita dividir por cero con la
+                                              # linea de retardo vacia (||x||^2 ~ L con potencia 1)
+EQ_SNR_MIN_DB = -12.0                         # debajo de esta SNR estimada no se ecualiza (#8)
 
 # ---- Ecualizador en frecuencia (sección 3.5) ----
 FDE_N_FFT = LORA_MUESTRAS_SIMBOLO             # una FFT de 256 puntos por símbolo
