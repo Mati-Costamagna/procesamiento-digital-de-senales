@@ -119,7 +119,7 @@ def nlms(y, d, mu=config.EQ_MU, largo=config.EQ_L, reg=config.EQ_REG, w0=None, d
 
 
 def entrenar_con_preambulo(rx, tx, n_entrenamiento=N_PREAMBULO, mu=config.EQ_MU, largo=config.EQ_L,
-                           retardo=config.EQ_DELTA, reg=config.EQ_REG, normalizacion="instantanea"):
+                           retardo=config.EQ_DELTA, reg=config.EQ_REG, normalizacion="instantanea", w0=None):
     """Ecualizador entrenado con las primeras muestras de la trama (los 8 upchirps del preámbulo).
 
     Supone sincronismo ideal: rx[0] y tx[0] son el comienzo de la trama. Los
@@ -129,15 +129,18 @@ def entrenar_con_preambulo(rx, tx, n_entrenamiento=N_PREAMBULO, mu=config.EQ_MU,
     - normalizacion="bloque": LMS con μ = μ̃ / (δ + L·P̂), con P̂ la potencia
       media del tramo de entrenamiento. Con chirps llega a Wiener; el NLMS no,
       porque ‖x[n]‖² sigue a |H(f_inst)| y pondera de más lo que el canal atenúa.
+
+    `w0` son los coeficientes iniciales (por defecto, ceros): `canal_dechirp`
+    los calcula con el canal estimado por dechirp (issue #10).
     """
     rx, tx = np.asarray(rx), np.asarray(tx)
     y = rx[..., :n_entrenamiento]
     d = senal_deseada(tx[..., :n_entrenamiento], retardo)
     if normalizacion == "instantanea":
-        return nlms(y, d, mu, largo, reg)
+        return nlms(y, d, mu, largo, reg, w0=w0)
     if normalizacion == "bloque":
         traza = largo * np.mean(np.abs(y) ** 2, axis=-1)
-        return _adaptar(y, d, largo, None, lambda xn: mu / (reg + traza), np.complex128)
+        return _adaptar(y, d, largo, w0, lambda xn: mu / (reg + traza), np.complex128)
     raise ValueError(f"normalizacion desconocida: {normalizacion}")
 
 
