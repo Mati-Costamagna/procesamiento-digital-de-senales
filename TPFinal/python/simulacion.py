@@ -7,7 +7,8 @@
 Las figuras (aprendizaje_nlms, hw_c3, ser_snr y picos_mse) las dibuja `figuras.py`.
 
 Reescribe el script perdido de la sección 7 (issue #8). Condiciones de la
-sección 7: SF = 7, OS = 2; NLMS con L = 16, μ̃ = 0,05 y Δ = 8, entrenado sólo
+sección 7: SF = 7, OS = 2; NLMS con L = 16, μ̃ = 0,05 (`MU_SECCION_7`, fijo
+aunque cambie `config.EQ_MU`) y Δ = 8, entrenado sólo
 con los 8 upchirps y congelado en el payload; FIR pasabajos de 33
 coeficientes, ↓2 y FFT de 128 puntos; sincronización ideal y bin corregido
 con el del preámbulo; SNR referida a BW, de −14 a −4 dB, con 1000 tramas de 32
@@ -46,6 +47,7 @@ from waveform import downchirp, modular, upchirp
 
 CARPETA = Path(__file__).resolve().parents[2] / "documentacion" / "TPFinal" / "figuras"
 SEMILLA = 2026
+MU_SECCION_7 = 0.05                     # μ̃ de la sección 7; el de diseño es config.EQ_MU
 SNR_DB = [float(s) for s in range(-14, -3)]
 CANALES_SIM = ["C1", "C2", "C3"]
 N_TRAMAS = 1000
@@ -103,7 +105,7 @@ class Punto:
 
 
 def simular_punto(canal, snr_db, n_tramas, rng, n_simbolos=config.LORA_PAYLOAD_SIMBOLOS, lote=250,
-                  umbral_db=config.EQ_SNR_MIN_DB, mu=config.EQ_MU, normalizacion="instantanea"):
+                  umbral_db=config.EQ_SNR_MIN_DB, mu=MU_SECCION_7, normalizacion="instantanea"):
     """SER sin ecualizar, con el ecualizador y conmutado, sobre las mismas tramas.
 
     `canal` es "AWGN" (canal plano: sólo el receptor sin ecualizar) o uno de CANALES.
@@ -161,7 +163,7 @@ def _preambulos_recibidos(canal, snr_db, realizaciones, rng):
     return rx, preambulo
 
 
-def curvas_aprendizaje(canales=CANALES_SIM, snr_db=10.0, realizaciones=100, semilla=SEMILLA, mu=config.EQ_MU):
+def curvas_aprendizaje(canales=CANALES_SIM, snr_db=10.0, realizaciones=100, semilla=SEMILLA, mu=MU_SECCION_7):
     """MSE |e[n]|² del NLMS durante el preámbulo, promediado sobre las realizaciones."""
     curvas = {}
     for k, canal in enumerate(canales):
@@ -170,11 +172,11 @@ def curvas_aprendizaje(canales=CANALES_SIM, snr_db=10.0, realizaciones=100, semi
     return curvas
 
 
-def respuesta_conjunta(canal="C3", snr_db=10.0, semilla=SEMILLA):
+def respuesta_conjunta(canal="C3", snr_db=10.0, semilla=SEMILLA, mu=MU_SECCION_7):
     """f, H(f) y W(f) del NLMS entrenado con una realización del preámbulo."""
     rx, preambulo = _preambulos_recibidos(canal, snr_db, 1, np.random.default_rng([semilla, 200]))
     f, h = respuesta_en_frecuencia(CANALES[canal])
-    _, w = respuesta(entrenar_con_preambulo(rx[0], preambulo).w)
+    _, w = respuesta(entrenar_con_preambulo(rx[0], preambulo, mu=mu).w)
     return f, h, w
 
 
@@ -227,7 +229,7 @@ def perfil_mse_en_simbolo(canal="C1", snr_db=10.0, mus=(0.01, 0.02, 0.05, 0.1, 0
 def estudio_mu(mus=(0.01, 0.02, 0.05, 0.1, 0.2), snr_db=-6.0, n_tramas=1000, semilla=SEMILLA):
     """SER a `snr_db` con el ecualizador entrenado con cada μ̃, para C1–C3 (y la normalización por bloque)."""
     filas = []
-    for j, (mu, normalizacion) in enumerate([*((m, "instantanea") for m in mus), (config.EQ_MU, "bloque")]):
+    for j, (mu, normalizacion) in enumerate([*((m, "instantanea") for m in mus), (MU_SECCION_7, "bloque")]):
         fila = {"mu": mu, "normalizacion": normalizacion}
         for k, canal in enumerate(CANALES_SIM):
             punto = simular_punto(canal, snr_db, n_tramas, np.random.default_rng([semilla, 400, k]),

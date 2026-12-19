@@ -126,6 +126,25 @@ def test_la_prueba_rapida_imprime_en_una_consola_cp1252_y_no_escribe_nada(monkey
     assert not any(tmp_path.iterdir())
 
 
+def test_la_seccion_7_usa_su_propio_mu_y_no_el_de_diseno(monkeypatch):
+    # La sección 7 es la reproducción del anteproyecto (μ̃ = 0,05): cambiar
+    # config.EQ_MU, que va al firmware y a tv_nlms.h, no tiene que moverla.
+    pasos = []
+    entrenar = sim.entrenar_con_preambulo
+
+    def espia(*args, mu, **kwargs):
+        pasos.append(mu)
+        return entrenar(*args, mu=mu, **kwargs)
+
+    monkeypatch.setattr(sim, "entrenar_con_preambulo", espia)
+    sim.simular_punto("C1", -6.0, 1, np.random.default_rng(0))
+    sim.curvas_aprendizaje(["C1"], realizaciones=1)
+    sim.respuesta_conjunta("C3")
+
+    assert sim.MU_SECCION_7 == 0.05
+    assert pasos == [sim.MU_SECCION_7] * 3
+
+
 # ---- Curvas de aprendizaje, |H·W| y estudio de μ̃ ----------------------------------------
 
 def test_las_curvas_de_aprendizaje_bajan_hasta_el_piso_de_ruido():
