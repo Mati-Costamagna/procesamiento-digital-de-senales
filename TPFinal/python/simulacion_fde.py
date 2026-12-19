@@ -18,7 +18,7 @@ cadena de `fde.demodular_bloques`:
 - sin: W = la máscara de la banda útil.
 - nlms: el NLMS de diseño (config.EQ_MU) entrenado con el preámbulo y
   congelado; filtra en el tiempo y después pasa por la misma cadena.
-- zf, mmse: Ĥ_LS por bin y σ̂² del preámbulo (Ec. 14).
+- zf, mmse: Ĥ_LS por bin y σ̂² del preámbulo (Ec. 10).
 - zf_l, mmse_l: Ĥ con los L = FDE_N_CP + 1 coeficientes estimados por LS.
 - zf_genie, mmse_genie: el canal y el ruido verdaderos (la cota).
 """

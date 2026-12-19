@@ -74,7 +74,7 @@ python simulacion.py --estudio   # estudio de μ̃: perfiles de MSE y SER a −6
 
 ### Ecualizador en frecuencia (FDE)
 
-`python/fde.py` estima el canal con el preámbulo (LS por bin, Ec. 14, o LS de los L = N_cp + 1 coeficientes del canal) y ecualiza con ZF o MMSE; el payload lleva un prefijo cíclico de `FDE_N_CP` muestras por símbolo. `simulacion_fde.py` compara, sobre las mismas tramas, sin ecualizar, el NLMS, ZF y MMSE con cada estimador y la cota con el canal conocido (#9):
+`python/fde.py` estima el canal con el preámbulo (LS por bin, Ec. 10, o LS de los L = N_cp + 1 coeficientes del canal) y ecualiza con ZF o MMSE; el payload lleva un prefijo cíclico de `FDE_N_CP` muestras por símbolo. `simulacion_fde.py` compara, sobre las mismas tramas, sin ecualizar, el NLMS, ZF y MMSE con cada estimador y la cota con el canal conocido (#9):
 
 ```
 cd TPFinal/python

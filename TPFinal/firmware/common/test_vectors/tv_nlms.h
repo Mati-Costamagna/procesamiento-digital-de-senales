@@ -39,8 +39,8 @@
 #define TV_NLMS_SALIDA_MUESTRAS 256U   /* muestras de tv_nlms_salida y tv_nlms_congelada */
 #define TV_NLMS_L 16U   /* coeficientes; x[0] es la muestra actual, y = w^H x */
 #define TV_NLMS_DELTA 8U   /* d[n] = preambulo[n - DELTA] */
-#define TV_NLMS_MU 0.02f   /* paso normalizado de la Ec. 13 */
-#define TV_NLMS_REG 0.001f   /* delta de la Ec. 13 */
+#define TV_NLMS_MU 0.02f   /* paso normalizado de la Ec. 9 */
+#define TV_NLMS_REG 0.001f   /* delta de la Ec. 9 */
 #define TV_NLMS_SNR_DB 10.0f   /* SNR referida a BW, canal C1 */
 
 /* preambulo recibido por C1 con ruido */

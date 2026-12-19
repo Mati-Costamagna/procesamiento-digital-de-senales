@@ -3,17 +3,17 @@
     tx ──> canal ──> (+ ruido) ──> y[n] ──> W(z) ──> ŷ[n] ──(−)──> e[n]
                                           d[n] = tx[n − Δ] ──(+)──┘
 
-Convención de la Ec. 12 y del borrador en C (Código 1 del anteproyecto): el
+Convención de la Ec. 8 y del borrador en C (Código 1 del anteproyecto): el
 vector de regresión es x[n] = [y[n], y[n−1], ..., y[n−L+1]]ᵀ y la salida es
 ŷ[n] = wᴴ·x[n]. Como FIR, el ecualizador tiene coeficientes conj(w).
 
-    LMS complejo (Ec. 12):  w[n+1] = w[n] + μ · x[n] · e*[n]
-    NLMS (Ec. 13):          w[n+1] = w[n] + μ̃ / (δ + ‖x[n]‖²) · x[n] · e*[n]
+    LMS complejo (Ec. 8):  w[n+1] = w[n] + μ · x[n] · e*[n]
+    NLMS (Ec. 9):          w[n+1] = w[n] + μ̃ / (δ + ‖x[n]‖²) · x[n] · e*[n]
 
 Todas las funciones aceptan dimensiones adelante, una por realización: el lazo
 en n es secuencial, pero cada paso procesa todas las tramas a la vez.
 
-Teoría en la convención de la Ec. 12, verificada en tests/test_equalizer.py:
+Teoría en la convención de la Ec. 8, verificada en tests/test_equalizer.py:
 
     desajuste              𝓜 ≈ μ · tr(R) / 2        (medido: 0,75 a 0,9 de eso)
     constante del MSE      τ_mse ≈ 1 / (2 μ λ)      (por modo; la más lenta, con λ_min)
@@ -23,7 +23,7 @@ Teoría en la convención de la Ec. 12, verificada en tests/test_equalizer.py:
 
 La sección 3.4 da 𝓜 ≈ μ tr(R) y τ ≈ 1/(4μλ_min): son las de Widrow para su
 LMS real w ← w + 2μ·e·x, es decir con μ_Widrow = μ/2. Aplicadas tal cual al LMS
-de la Ec. 12 se equivocan en un factor 2. El NLMS se comporta como un LMS con
+de la Ec. 8 se equivocan en un factor 2. El NLMS se comporta como un LMS con
 μ = μ̃ / tr(R), porque E{‖x‖²} = tr(R).
 
 Salvedades con el chirp (detalle en la issue #8):
@@ -103,12 +103,12 @@ def _adaptar(y, d, largo, w0, paso, dtipo):
 
 
 def lms(y, d, mu, largo=config.EQ_L, w0=None, dtipo=np.complex128):
-    """LMS complejo de la Ec. 12 con paso fijo μ (estable si μ < 2 / tr(R))."""
+    """LMS complejo de la Ec. 8 con paso fijo μ (estable si μ < 2 / tr(R))."""
     return _adaptar(y, d, largo, w0, lambda xn: mu, dtipo)
 
 
 def nlms(y, d, mu=config.EQ_MU, largo=config.EQ_L, reg=config.EQ_REG, w0=None, dtipo=np.complex128):
-    """NLMS de la Ec. 13: paso μ̃ / (δ + ‖x[n]‖²), con 0 < μ̃ < 2.
+    """NLMS de la Ec. 9: paso μ̃ / (δ + ‖x[n]‖²), con 0 < μ̃ < 2.
 
     Con `dtipo=np.complex64` todas las cuentas son en precisión simple, como
     en el MCU: sirve para medir cuánto se aparta el port a C.
@@ -125,7 +125,7 @@ def entrenar_con_preambulo(rx, tx, n_entrenamiento=N_PREAMBULO, mu=config.EQ_MU,
     Supone sincronismo ideal: rx[0] y tx[0] son el comienzo de la trama. Los
     coeficientes que devuelve (`.w`) se congelan para el payload con `filtrar`.
 
-    - normalizacion="instantanea": NLMS de la Ec. 13 (el de la sección 7).
+    - normalizacion="instantanea": NLMS de la Ec. 9 (el de la sección 7).
     - normalizacion="bloque": LMS con μ = μ̃ / (δ + L·P̂), con P̂ la potencia
       media del tramo de entrenamiento. Con chirps llega a Wiener; el NLMS no,
       porque ‖x[n]‖² sigue a |H(f_inst)| y pondera de más lo que el canal atenúa.
@@ -174,7 +174,7 @@ class TeoriaLMS:
 
 
 def teoria_lms(R, mu):
-    """Predicciones de la teoría del LMS complejo (Ec. 12) para la matriz R y el paso μ."""
+    """Predicciones de la teoría del LMS complejo (Ec. 8) para la matriz R y el paso μ."""
     lam = np.linalg.eigvalsh(R)
     traza = float(np.sum(lam))
     return TeoriaLMS(lam, float(lam[-1] / lam[0]), 2 / traza, mu * traza / 2, 1 / (2 * mu * lam[0]))

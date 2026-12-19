@@ -45,7 +45,7 @@
 #define EQ_DELTA                (EQ_L / 2U)                 /* retardo de la senal deseada d[n] */
 #define EQ_MU                   0.02f                       /* paso normalizado, 0 < mu < 2: con 0,05, el doble */
                                                             /* de errores entre -9 y -4 dB (barrido de #8) */
-#define EQ_REG                  1e-3f                       /* delta de la Ec. 13: evita dividir por cero con la */
+#define EQ_REG                  1e-3f                       /* delta de la Ec. 9: evita dividir por cero con la */
                                                             /* linea de retardo vacia (||x||^2 ~ L con potencia 1) */
 #define EQ_SNR_MIN_DB           (-20.0f)                    /* debajo de esta SNR estimada no se ecualiza (#8): */
                                                             /* con mu = 0,02 ecualizar conviene en -14..-4 dB */

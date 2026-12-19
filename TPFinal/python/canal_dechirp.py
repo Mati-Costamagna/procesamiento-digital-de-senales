@@ -2,7 +2,7 @@
 
 En el preámbulo (a⁻ = a = 0) los upchirps son idénticos y consecutivos, así
 que cada ventana p ≥ 1 es una convolución cíclica del upchirp base c₀ con el
-canal. La DFT del dechirp (Ec. 4: R̃ = FFT(r · c₀*)) vale M·α₀ en el bin 0 y
+canal. La DFT del dechirp (Ec. 3: R̃ = FFT(r · c₀*)) vale M·α₀ en el bin 0 y
 M·α̃ᵢ en los bins −kᵢ mod M, con α̃ᵢ = αᵢ·c₀[M − kᵢ]. Por lo tanto
 
     α̂ᵢ = R̃[−kᵢ] / (M · c₀[M − kᵢ])

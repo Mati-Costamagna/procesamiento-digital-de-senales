@@ -7,7 +7,7 @@ canal más corto que un símbolo, la ventana p ≥ 1 del preámbulo cumple
     Y_p[m] = H[m] · X[m] + N_p[m],
 
 con X la DFT del upchirp base (la primera ventana no: la precede silencio).
-Con las P = FDE_UPCHIRPS ventanas restantes (Ec. 14):
+Con las P = FDE_UPCHIRPS ventanas restantes (Ec. 10):
 
     Ĥ_LS[m]  = (1/P) Σ_p Y_p[m] / X[m]
     σ̂²       = media en m de Σ_p |Y_p[m] − Ȳ[m]|² / (P − 1)    (el ruido es blanco)
@@ -15,7 +15,7 @@ Con las P = FDE_UPCHIRPS ventanas restantes (Ec. 14):
     W_MMSE   = Ĥ* / (|Ĥ|² + σ̂² / |X[m]|²)
 
 σ̂² es la varianza del ruido en cada bin de la FFT (N·σ² por muestra), y el
-σ_w²/σ_x² de la Ec. 14 es por bin: σ_x²[m] = |X[m]|², igual para todos los
+σ_w²/σ_x² de la Ec. 10 es por bin: σ_x²[m] = |X[m]|², igual para todos los
 símbolos porque son desplazamientos cíclicos del upchirp base. Fuera de la
 banda útil (|f| ≥ BW/2) el chirp casi no tiene energía y Ĥ es ruido: ZF y MMSE
 valen 0 ahí, que es también el filtro antialias del diezmado.
@@ -104,7 +104,7 @@ def _media_y_ruido(ventanas):
 
 
 def estimar_canal_ls(ventanas):
-    """Ĥ_LS por bin y σ̂² con las ventanas (..., P, N) del preámbulo que tienen prefijo (Ec. 14)."""
+    """Ĥ_LS por bin y σ̂² con las ventanas (..., P, N) del preámbulo que tienen prefijo (Ec. 10)."""
     media, ruido = _media_y_ruido(ventanas)
     return EstimacionCanal(media / espectro_upchirp(), ruido)
 

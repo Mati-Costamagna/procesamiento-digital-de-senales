@@ -34,7 +34,7 @@ EQ_L = 16                                     # coeficientes complejos a T/2
 EQ_DELTA = EQ_L // 2                          # retardo de la señal deseada d[n]
 EQ_MU = 0.02                                  # paso normalizado, 0 < mu < 2: con 0,05, el doble
                                               # de errores entre -9 y -4 dB (barrido de #8)
-EQ_REG = 1e-3                                 # delta de la Ec. 13: evita dividir por cero con la
+EQ_REG = 1e-3                                 # delta de la Ec. 9: evita dividir por cero con la
                                               # linea de retardo vacia (||x||^2 ~ L con potencia 1)
 EQ_SNR_MIN_DB = -20.0                         # debajo de esta SNR estimada no se ecualiza (#8):
                                               # con mu = 0,02 ecualizar conviene en -14..-4 dB

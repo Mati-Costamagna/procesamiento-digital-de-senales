@@ -127,14 +127,14 @@ def curvas_ser(axes, datos, canales=("C1", "C2", "C3")):
 
 
 def curvas_ser_fde(ejes, datos, canales=("C1", "C2", "C3")):
-    """SER vs SNR del FDE: una fila por estimador de Ĥ (por bin, Ec. 14; con L coeficientes), una columna por canal.
+    """SER vs SNR del FDE: una fila por estimador de Ĥ (por bin, Ec. 10; con L coeficientes), una columna por canal.
 
     En cada panel, el canal plano, sin ecualizar, el NLMS, FDE-ZF, FDE-MMSE y la
     MMSE con el canal conocido (la cota). Omite los puntos sin errores.
     """
     snr = np.asarray(datos["snr"])
     limite = 1 / (datos["tramas"] * datos["simbolos_por_trama"])
-    filas = (("", "Ĥ por bin (Ec. 14)"), ("_l", f"Ĥ con L = {datos['n_cp'] + 1} coeficientes"))
+    filas = (("", "Ĥ por bin (Ec. 10)"), ("_l", f"Ĥ con L = {datos['n_cp'] + 1} coeficientes"))
 
     def con_errores(serie):
         serie = np.asarray(serie, dtype=float)
